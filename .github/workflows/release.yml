@@ -1,7 +1,9 @@
-# Builds Wisp and publishes it. Runs when you push a tag such as v0.4.0.
+# Builds Wisp and publishes it. Start it from the Actions tab (Publish Wisp, Run workflow),
+# or by pushing a tag such as v0.4.0. The version comes from src/wisp/Cargo.toml.
 # Every Wisp stick set to update from this project then offers the new version.
 name: Publish Wisp
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 permissions:
@@ -11,8 +13,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check the tag matches the version in Cargo.toml
-        run: test "${GITHUB_REF_NAME#v}" = "$(sed -n 's/^version = "\(.*\)"/\1/p' src/wisp/Cargo.toml | head -n1)"
+      - name: Work out the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src/wisp/Cargo.toml | head -n1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $v"; exit 1; fi
+          if gh release view "v$v" >/dev/null 2>&1; then echo "::error::Version $v is already published. Raise the version in src/wisp/Cargo.toml first."; exit 1; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Install tools
         run: |
           sudo apt-get update
@@ -27,5 +35,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd build/latest && zip -q wisp-usb.zip wisp.img)
-          gh release create "$GITHUB_REF_NAME" --title "Wisp ${GITHUB_REF_NAME#v}" --notes-file NOTES.txt \
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Wisp $VERSION" --notes-file NOTES.txt \
             build/latest/release/update.txt build/latest/release/start.img build/latest/release/linux build/latest/release/drivers.sfs build/latest/wisp-usb.zip

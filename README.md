@@ -11,8 +11,8 @@ Set `WISP_HOME` to a folder that stands in for the USB stick.
 
 ## Publishing an update
 1. Change the code, raise `version` in `src/wisp/Cargo.toml` and describe the change in `NOTES.txt`.
-2. `git commit -am "Wisp 0.4.0" && git tag v0.4.0 && git push && git push --tags`
-3. GitHub builds it and publishes a release. On the stick: `update` (or Settings, Updates).
+2. `git commit -am "Wisp 0.4.0" && git push`
+3. On GitHub: Actions, Publish Wisp, Run workflow. It builds and publishes a release. On the stick: `update` (or Settings, Updates).
 
 The stick needs to know where to look, once: `update from yourname/wisp`. The project has to be public.
 Only the parts that changed are downloaded, each is checked against its SHA-256, the old ones are kept,
