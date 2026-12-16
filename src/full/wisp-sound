@@ -1,0 +1,4 @@
+#!/bin/sh
+# Change the volume on whichever control this sound card has.
+c=$(cat /run/wisp/card 2>/dev/null || echo 0)
+for m in Master PCM Speaker; do amixer -q -c $c set $m "$1" 2>/dev/null && { [ "$1" = toggle ] || amixer -q -c $c set $m unmute 2>/dev/null; amixer -c $c get $m | grep -o "[0-9]*%" | head -n1 | tr -d % > $HOME/.wisp-volume; exit; }; done

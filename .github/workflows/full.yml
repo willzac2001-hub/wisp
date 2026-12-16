@@ -1,0 +1,36 @@
+# Builds the optional full browser (Chromium from Debian, with graphics and sound drivers) and publishes it.
+# Publish Wisp runs this by itself. Run it on its own now and then to get Chromium's newest security fixes.
+# It always replaces the files of one fixed release, "full-browser", which never counts as the latest Wisp.
+name: Publish full browser
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: write
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl xz-utils kmod squashfs-tools python3
+      - name: Download the ready-made parts
+        run: ./fetch.sh
+      - name: Check it will match the published Wisp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern update.txt --dir /tmp/wisp
+          have=$(sha256sum dl/x/linux-image-*/boot/vmlinuz-* | cut -d' ' -f1)
+          if ! grep -q "^file linux [0-9]* $have\$" /tmp/wisp/update.txt; then echo "::error::Debian has a newer kernel than the published Wisp. Raise the version in src/wisp/Cargo.toml and run Publish Wisp, which updates both."; exit 1; fi
+      - name: Build
+        run: sudo ./build-full.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view full-browser >/dev/null 2>&1 || gh release create full-browser --target "$GITHUB_SHA" --prerelease --latest=false --title "Full browser for Wisp" --notes "Chromium for Wisp. Install it from Wisp: Settings, Browser. Nothing here needs downloading by hand."
+          gh release upload full-browser --clobber build/full/full.sfs
+          gh release upload full-browser --clobber build/full/full.txt

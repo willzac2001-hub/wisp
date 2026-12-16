@@ -1,1 +1,1 @@
-JavaScript in the browser, apps and games you can add yourself, and unplugging the stick no longer causes trouble.
+Wisp's own browser is much faster on big sites such as GitHub. New and optional: a full browser (Chromium) for sites it can't manage, in Settings, Browser.

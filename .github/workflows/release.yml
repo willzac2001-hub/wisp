@@ -37,3 +37,7 @@ jobs:
           (cd build/latest && zip -q wisp-usb.zip wisp.img)
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Wisp $VERSION" --notes-file NOTES.txt \
             build/latest/release/update.txt build/latest/release/start.img build/latest/release/linux build/latest/release/drivers.sfs build/latest/wisp-usb.zip
+  # The full browser's drivers must match the kernel, so it's rebuilt with every Wisp.
+  full:
+    needs: build
+    uses: ./.github/workflows/full.yml

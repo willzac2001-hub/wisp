@@ -1,0 +1,5 @@
+#!/bin/sh
+# Volume and brightness keys.
+b=$(ls -d /sys/class/backlight/* 2>/dev/null | head -n1); now=$(cat $b/brightness 2>/dev/null); top=$(cat $b/max_brightness 2>/dev/null)
+set_light() { [ -n "$top" ] || return; n=$((now + top * $1 / 100)); [ $n -gt $top ] && n=$top; [ $n -lt $((top / 50 + 1)) ] && n=$((top / 50 + 1)); echo $n > $b/brightness; }
+case $1 in up) wisp-sound 5%+;; down) wisp-sound 5%-;; mute) wisp-sound toggle;; bright) set_light 8;; dim) set_light -8;; esac

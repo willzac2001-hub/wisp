@@ -1,0 +1,5 @@
+#!/bin/sh
+# Pages are cached in memory, not on the stick, which is quicker and wears the stick less.
+/usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic --no-first-run --no-default-browser-check \
+  --disk-cache-dir=/tmp/cache --disk-cache-size=400000000 --disable-breakpad --disable-crash-reporter --start-maximized --lang=$([ "$WISP_LAYOUT" = us ] && echo en-US || echo en-GB) $WISP_FLAGS "$@" 2>/tmp/chromium.log
+[ -f /tmp/keep ] || swaymsg exit

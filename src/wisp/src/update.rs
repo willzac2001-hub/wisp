@@ -9,11 +9,13 @@ const PARTS: [&str; 3] = ["start.img", "linux", "drivers.sfs"];
 pub type Shared = Arc<Mutex<State>>;
 fn dir() -> PathBuf { crate::files::home().join("wisp") }
 /// "owner/repo" means that GitHub project's newest release; a full https address is used as it is.
-fn base() -> Result<String, String> {
+fn base() -> Result<String, String> { base_for("") }
+/// The same for a fixed release, such as "full-browser".
+pub fn base_for(tag: &str) -> Result<String, String> {
     let s = settings::get("update_from").unwrap_or_default(); let s = s.trim().trim_end_matches('/').trim_start_matches("https://github.com/").trim_end_matches(".git").to_string();
     if s.is_empty() { return Err("No update address is set yet. Add it in Settings, Updates (for example yourname/wisp).".into()) }
-    if s.starts_with("https://") { return Ok(s) } if s.contains("://") { return Err("The update address must start with https://".into()) }
-    let ok = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)); match s.split('/').collect::<Vec<_>>()[..] { [o, r] if ok(o) && ok(r) => Ok(format!("https://github.com/{o}/{r}/releases/latest/download")), _ => Err("The update address should look like yourname/wisp".into()) }
+    if s.starts_with("https://") { return Ok(if tag.is_empty() { s } else { format!("{s}/{tag}") }) } if s.contains("://") { return Err("The update address must start with https://".into()) }
+    let ok = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)); match s.split('/').collect::<Vec<_>>()[..] { [o, r] if ok(o) && ok(r) => Ok(if tag.is_empty() { format!("https://github.com/{o}/{r}/releases/latest/download") } else { format!("https://github.com/{o}/{r}/releases/download/{tag}") }), _ => Err("The update address should look like yourname/wisp".into()) }
 }
 fn nums(v: &str) -> Vec<u32> { v.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect() }
 pub fn newer(a: &str, b: &str) -> bool { nums(a) > nums(b) }
@@ -25,16 +27,20 @@ pub fn check() -> Result<News, String> {
     if files.is_empty() || get("version ").is_empty() { return Err("The update list is damaged.".into()) } Ok(News { version: get("version "), notes: get("notes "), files })
 }
 fn hash(p: &std::path::Path) -> Option<String> { let mut f = std::fs::File::open(p).ok()?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut b = vec![0; 1 << 18]; loop { let n = f.read(&mut b).ok()?; if n == 0 { break } c.update(&b[..n]) } Some(c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()) }
+/// Download one file and check it. `on` hears how much has arrived. The caller deletes `p` if this fails.
+pub fn fetch(url: &str, p: &std::path::Path, size: u64, want: &str, on: &dyn Fn(u64)) -> Result<(), String> {
+    let e = |e: std::io::Error| format!("Couldn't write to the stick: {e}"); let name = url.rsplit('/').next().unwrap_or(url);
+    let mut r = crate::web::net::big().get(url).call().map_err(|e| format!("The download failed: {e}"))?; if r.status().as_u16() != 200 { return Err(format!("{name} is missing from the update (error {}).", r.status().as_u16())) }
+    let mut f = std::fs::File::create(p).map_err(e)?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut s = r.body_mut().with_config().limit(size + 1).reader(); let mut b = vec![0; 1 << 17]; let mut have = 0u64;
+    loop { let k = s.read(&mut b).map_err(|e| format!("The download stopped: {e}"))?; if k == 0 { break } f.write_all(&b[..k]).map_err(e)?; c.update(&b[..k]); have += k as u64; on(have) }
+    f.sync_all().map_err(e)?; let h: String = c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect(); if have != size || h != want { return Err(format!("{name} arrived damaged, so nothing was changed. Try again.")) } Ok(())
+}
 pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
     let d = dir(); let e = |e: std::io::Error| format!("Couldn't write to the stick: {e}"); if !d.join("start.img").exists() { return Err("This isn't running from a Wisp stick.".into()) }
     say("Checking what changed…".into(), 0.0); let todo: Vec<_> = n.files.iter().filter(|f| hash(&d.join(&f.0)).as_deref() != Some(&f.2)).collect(); let total: u64 = todo.iter().map(|f| f.1).sum(); let mut got = 0u64; if todo.is_empty() { return Err("Those parts are already installed. Restart to use them.".into()) }
     for (name, size, want) in todo.iter().copied() {
-        let p = d.join(format!("new-{name}")); let r = (|| {
-            let mut r = crate::web::net::big().get(format!("{}/{name}", base()?)).call().map_err(|e| format!("The download failed: {e}"))?; if r.status().as_u16() != 200 { return Err(format!("{name} is missing from the update (error {}).", r.status().as_u16())) }
-            let mut f = std::fs::File::create(&p).map_err(e)?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut s = r.body_mut().with_config().limit(size + 1).reader(); let mut b = vec![0; 1 << 17]; let mut have = 0u64;
-            loop { let k = s.read(&mut b).map_err(|e| format!("The download stopped: {e}"))?; if k == 0 { break } f.write_all(&b[..k]).map_err(e)?; c.update(&b[..k]); have += k as u64; say(format!("Downloading {:.1} of {:.1} MB", (got + have) as f64 / 1e6, total as f64 / 1e6), (got + have) as f32 / total.max(1) as f32) }
-            f.sync_all().map_err(e)?; let h: String = c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect(); if have != *size || h != *want { return Err(format!("{name} arrived damaged, so nothing was changed. Try again.")) } got += have; Ok(())
-        })(); if let Err(x) = r { for f in PARTS { let _ = std::fs::remove_file(d.join(format!("new-{f}"))); } return Err(x) }
+        let p = d.join(format!("new-{name}")); let r = fetch(&format!("{}/{name}", base()?), &p, *size, want, &|have| say(format!("Downloading {:.1} of {:.1} MB", (got + have) as f64 / 1e6, total as f64 / 1e6), (got + have) as f32 / total.max(1) as f32)); if r.is_ok() { got += size }
+        if let Err(x) = r { for f in PARTS { let _ = std::fs::remove_file(d.join(format!("new-{f}"))); } return Err(x) }
     }
     // Everything is here and checked. Swap it in, keeping what it replaces.
     say("Installing…".into(), 1.0); let old = d.join("old"); std::fs::create_dir_all(&old).map_err(e)?; for f in PARTS { let _ = std::fs::remove_file(old.join(f)); }
@@ -61,5 +67,5 @@ pub fn cli(a: &[String]) -> i32 {
     match r { Ok(t) => { println!("{t}"); 0 } Err(t) => { eprintln!("\n{t}"); 1 } }
 }
 /// Quiet look once a day, if the person wants it.
-pub fn daily(s: &Shared) { if settings::num("update_auto").unwrap_or(1) == 1 && base().is_ok() && crate::clock::now() / 86400 != settings::num("update_day").unwrap_or(0) { settings::put("update_day", &(crate::clock::now() / 86400).to_string()); start(s, false) } }
+pub fn daily(s: &Shared) { if settings::num("update_auto").unwrap_or(1) == 1 && base().is_ok() && crate::clock::now() / 86400 != settings::num("update_day").unwrap_or(0) { settings::put("update_day", &(crate::clock::now() / 86400).to_string()); start(s, false); crate::full::look() } }
 pub fn timeout() -> Duration { Duration::from_secs(1800) }

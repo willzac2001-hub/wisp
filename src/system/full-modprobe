@@ -1,0 +1,3 @@
+#!/bin/sh
+# While the full browser is open, drivers the kernel asks for by itself (sound codecs, for example) come from its pack.
+[ -x /full/usr/sbin/modprobe ] && chroot /full /usr/sbin/modprobe "$@" || exec /sbin/modprobe "$@"

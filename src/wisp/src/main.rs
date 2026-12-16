@@ -2,12 +2,12 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-pub struct Screen { pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32) }
+pub struct Screen { fd: i32, len: usize, pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32) }
 impl Screen {
     pub fn open() -> Option<Screen> { unsafe {
         let fd = libc::open(c"/dev/fb0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if fd < 0 { return None }
@@ -15,8 +15,10 @@ impl Screen {
         let (w, h, bpp) = (v[0] as i32, v[1] as i32, v[6] as usize / 8); let rgb = (v[8], v[9], v[11], v[12], v[14], v[15]);
         let len = u32::from_ne_bytes(f[24..28].try_into().unwrap()) as usize; let stride = u32::from_ne_bytes(f[48..52].try_into().unwrap()) as usize;
         if bpp < 2 || w < 320 { return None } let mem = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0); if mem == libc::MAP_FAILED { return None }
-        Some(Screen { w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb })
+        Some(Screen { fd, len, w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb })
     } }
+    /// Ask the driver to show our picture again after another program had the screen.
+    fn wake(&self) { unsafe { let mut v = [0u32; 40]; if libc::ioctl(self.fd, 0x4600 as _, v.as_mut_ptr()) >= 0 { v[4] = 0; v[5] = 0; v[21] = 128; libc::ioctl(self.fd, 0x4601 as _, v.as_mut_ptr()); } libc::ioctl(self.fd, 0x4611 as _, 0); } }
     fn put(&self, x: i32, y: i32, px: &[u32]) { unsafe {
         let d = self.mem.add(y as usize * self.stride + x as usize * self.bpp); let (ro, rl, go, gl, bo, bl) = self.rgb;
         if self.bpp == 4 && ro == 16 { std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, d, px.len() * 4) }
@@ -44,6 +46,9 @@ impl Screen {
         for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v);
     }
 }
+impl Drop for Screen { fn drop(&mut self) { unsafe { libc::munmap(self.mem as _, self.len); libc::close(self.fd); } } }
+/// Stop the text console drawing over us.
+fn quiet_console() { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x5606 as _, 1); libc::ioctl(t, 0x4B3A as _, 1); libc::close(t); } } }
 fn auto_scale(h: i32) -> u32 { if h >= 2000 { 200 } else if h >= 1500 { 150 } else if h >= 1300 { 125 } else { 100 } }
 
 fn run() -> i32 {
@@ -52,21 +57,27 @@ fn run() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("art") => { let t = &theme::THEMES[2]; let im = theme::wallpaper(1920, 1080, t); let b: Vec<u8> = im.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); let _ = image::save_buffer(format!("{}/bg.png", args[2]), &b, 1920, 1080, image::ColorType::Rgb8); let c = t.acc_soft; let _ = image::save_buffer(format!("{}/sel_c.png", args[2]), &[(c >> 16) as u8, (c >> 8) as u8, c as u8].repeat(64), 8, 8, image::ColorType::Rgb8); return 0 }
-        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
+        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("full") => return full::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
         Some("apps") => return apps::cli(&args[2..]), Some("bench") => return perf::cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
         Some("themes") => { for t in &theme::THEMES { println!("{} {}", if t.name == theme::THEMES[theme::index()].name { "*" } else { " " }, t.name) } return 0 } _ => {} }
     if args.get(1).map_or(false, |a| a == "--headless") { SCALE.store(settings::num("scale").unwrap_or(100) as u32, Relaxed); return headless(&args[2], &args[3]) }
     let Some(mut scr) = Screen::open() else { eprintln!("Wisp: this PC's firmware gave us no usable screen."); return 1 };
     SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
-    // Stop the text console drawing over us.
-    unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, 1); } }
+    quiet_console();
     settings::apply_all(); ctl::listen();
-    let size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32);
+    let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32);
     let (mut redraw, mut tick, mut blink) = (true, Instant::now(), Instant::now());
     loop {
         if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false }
         if let Some(e) = d.exit { return if e == Exit::Off { 10 } else { 11 } }
+        if let Some(url) = d.full.take() {
+            // Hand the whole screen and keyboard over, wait, and take them back.
+            let f = ui(18.0); let t = "Opening the full browser…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); drop(scr); drop(inp);
+            let m = match full::open(&url).and_then(|mut k| k.wait()) { Ok(s) => full::problem(s.code().unwrap_or(9)), Err(e) => Some(format!("Couldn't start the full browser: {e}")) }; quiet_console();
+            let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
+            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); settings::apply_all(); d.back(m); redraw = true; tick = Instant::now(); continue
+        }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
         unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait); }

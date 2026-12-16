@@ -19,6 +19,14 @@ USING IT
   Terminal: type help. To update: update   (first time: update from yourname/wisp)
   Wi-Fi: click "Offline" at the bottom right.
 
+FULL BROWSER (optional)
+  Chromium, for sites Wisp's own browser can't manage. Settings, Browser, Install full browser.
+  Open it from the home screen, or with the globe button in Wisp's browser to take the page along.
+  Back to Wisp: close its window, or press Super+Q. If it seems stuck: Ctrl+Alt+Backspace.
+  It uses the empty space at the end of this stick, which Windows will show as an unknown partition.
+  If Windows offers to format it, say no. Logins are kept there unencrypted.
+  Update it now and then, because browsers need security fixes.
+
 APPS
   Web apps and games: an HTML file, or a folder or zip with an index.html in it.
   Programs: self-contained ("static" or "musl") 64-bit Linux programs. They run in a window
@@ -37,6 +45,8 @@ YOUR FILES
 LICENCES
   Wisp's own code is yours. It includes: the Linux kernel 6.12, firmware, shim and GRUB from
   Debian 13; the QuickJS JavaScript engine (MIT); BusyBox, wpa_supplicant, OpenSSL and musl from Alpine Linux; Liberation, Carlito,
-  Caladea and DejaVu fonts; and Rust libraries under MIT/Apache/BSD/MPL licences. The kernel,
+  Caladea and DejaVu fonts; e2fsprogs; and Rust libraries under MIT/Apache/BSD/MPL licences. The kernel,
   GRUB and BusyBox are GPL: if you give Wisp to others, also point them to the source code at
   https://sources.debian.org and https://git.alpinelinux.org
+  The full browser is Chromium and other packages from Debian 13, unchanged. Their licences are
+  listed at https://metadata.ftp-master.debian.org/changelogs

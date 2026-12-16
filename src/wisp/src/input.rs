@@ -19,6 +19,7 @@ fn abs(fd: i32, a: u32) -> (i32, i32, i32) { let mut v = [0i32; 6]; unsafe { lib
 pub static FOUND: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 fn opt(k: &str, d: i64) -> i64 { crate::settings::num(k).unwrap_or(d) }
 
+impl Drop for Input { fn drop(&mut self) { unsafe { for d in self.devs.values() { libc::close(d.fd); } libc::close(self.watch); } } }
 impl Input {
     pub fn new(w: i32, h: i32) -> Input {
         let _ = std::fs::create_dir_all("/dev/input");
