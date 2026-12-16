@@ -1,0 +1,37 @@
+# Set-up for Wisp's Terminal.
+export PATH=/bin:/sbin PAGER=less EDITOR=vi HISTFILE="$HOME/system/history"
+PS1='\[\033[1;36m\]wisp\[\033[0m\] \[\033[1m\]\w\[\033[0m\] $ '
+alias ls='ls --color=auto' ll='ls -lh --color=auto' ..='cd ..'
+# These talk to the desktop.
+open()  { [ -e "$1" ] || { echo "open: can't find '$1'"; return 1; }; wisp ctl open "$(realpath "$1")"; }
+web()   { wisp ctl web "${*:-about:home}"; }
+new()   { wisp ctl new; }
+monitor() { wisp ctl monitor; }
+theme() { if [ -z "$1" ]; then wisp themes; echo "Change with: theme NAME"; elif wisp themes | grep -qix "[* ] $1"; then wisp ctl theme "$1"; else echo "No theme called '$1'"; fi; }
+info()  { wisp info; }
+bench() { wisp bench "$@"; }
+update() { wisp update "$@"; }
+getupdate() { wisp update "$@"; }; getupdateWisp() { wisp update "$@"; }
+alias reboot='wisp ctl reboot' poweroff='wisp ctl poweroff'
+settings() { wisp ctl settings; }
+report() { wisp report; }
+help() { cat <<'H'
+Wisp commands
+  open FILE      open a file in its app         web ADDRESS    open a web page or search
+  new            start a new document           theme [NAME]   list or change themes
+  bench [TEST]   speed test, results saved      info           about this PC
+  monitor        live performance graphs        settings       open Settings
+  update         get the newest Wisp            update check   just look
+  update back    return to the last version     report         save a hardware report
+  reboot         restart safely                 exit           close the Terminal
+
+Everyday ones
+  ls  cd  cp  mv  rm  mkdir  cat  less  grep  find  df -h  top  vi FILE
+  ping ADDRESS   ip addr   wget ADDRESS   dmesg   lsusb   lsof   time COMMAND
+
+Copy: select, then Ctrl+Shift+C.  Paste: Ctrl+Shift+V.  Scroll: wheel or Shift+PgUp.
+You have full control here, so rm and commands on /dev/... can destroy files for good,
+including on this PC's own disk.
+H
+}
+[ -z "$WISP_HI" ] && { export WISP_HI=1; printf 'Type \033[1mhelp\033[0m to see what you can do.\n'; }

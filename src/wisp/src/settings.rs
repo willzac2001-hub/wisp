@@ -1,0 +1,180 @@
+//! Settings (screen size, keyboard, time zone) and Wi-Fi.
+use crate::gfx::*;
+use crate::ui::*;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+static STORE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+fn file() -> std::path::PathBuf { crate::files::home().join("system/settings.txt") }
+pub fn load() { if let Ok(t) = std::fs::read_to_string(file()) { *STORE.lock().unwrap() = t.lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect() } }
+pub fn get(k: &str) -> Option<String> { STORE.lock().unwrap().get(k).cloned() }
+pub fn num(k: &str) -> Option<i64> { get(k)?.parse().ok() }
+pub fn put(k: &str, v: &str) { let t: String = { let mut s = STORE.lock().unwrap(); s.insert(k.into(), v.into()); s.iter().map(|(a, b)| format!("{a}={b}\n")).collect() }; let _ = crate::files::write_safe(&file(), t.as_bytes()); }
+
+// ------------------------------------------------------------ Wi-Fi, by talking to wpa_supplicant's control socket
+pub fn wifi_dev() -> Option<String> { std::fs::read_dir("/sys/class/net").ok()?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| std::path::Path::new(&format!("/run/wpa/{n}")).exists()) }
+pub fn wpa(cmd: &str) -> Option<String> {
+    use std::os::unix::net::UnixDatagram; use std::sync::atomic::*; static N: AtomicU32 = AtomicU32::new(0);
+    let dev = wifi_dev()?; let me = format!("/run/wisp-wpa-{}", N.fetch_add(1, Ordering::Relaxed)); let _ = std::fs::remove_file(&me);
+    let s = UnixDatagram::bind(&me).ok()?; let r = (|| { s.connect(format!("/run/wpa/{dev}")).ok()?; s.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok()?; s.send(cmd.as_bytes()).ok()?; let mut b = vec![0; 65536]; let n = s.recv(&mut b).ok()?; Some(String::from_utf8_lossy(&b[..n]).to_string()) })();
+    let _ = std::fs::remove_file(&me); r
+}
+/// wpa_supplicant prints odd bytes in names as \xNN.
+fn plain(s: &str) -> String { let b = s.as_bytes(); let mut o = vec![]; let mut i = 0; while i < b.len() { if b[i] == b'\\' && i + 1 < b.len() { match b[i + 1] { b'x' if i + 3 < b.len() => { o.push(u8::from_str_radix(&s[i + 2..i + 4], 16).unwrap_or(b'?')); i += 4; continue } c => { o.push(c); i += 2; continue } } } o.push(b[i]); i += 1 } String::from_utf8_lossy(&o).into() }
+#[derive(Clone, PartialEq)]
+pub struct Net { pub name: String, pub dbm: i32, pub lock: bool, pub ent: bool, pub sae_only: bool }
+fn scan() -> Vec<Net> {
+    let mut v: Vec<Net> = vec![];
+    for l in wpa("SCAN_RESULTS").unwrap_or_default().lines().skip(1) { let f: Vec<&str> = l.splitn(5, '\t').collect(); if f.len() < 5 || f[4].is_empty() || f[4].starts_with("\\x00") { continue } let n = Net { name: plain(f[4]), dbm: f[2].parse().unwrap_or(-90), lock: f[3].contains("WPA") || f[3].contains("WEP") || f[3].contains("RSN"), ent: f[3].contains("EAP") && !f[3].contains("PSK"), sae_only: f[3].contains("SAE") && !f[3].contains("PSK") }; match v.iter_mut().find(|x| x.name == n.name) { Some(x) => if n.dbm > x.dbm { *x = n }, None => v.push(n) } }
+    v.sort_by(|a, b| b.dbm.cmp(&a.dbm)); v
+}
+pub fn status() -> (Option<String>, String) { let s = wpa("STATUS").unwrap_or_default(); let g = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).map(|s| s.to_string()); let st = g("wpa_state=").unwrap_or_default(); (g("ssid=").map(|s| plain(&s)), st) }
+/// True when some network card has an address on a real network.
+pub fn online() -> bool { std::fs::read_to_string("/proc/net/route").map_or(false, |t| t.lines().skip(1).any(|l| l.split_whitespace().nth(1) == Some("00000000"))) }
+fn join(n: &Net, pass: &str) -> Result<(), String> {
+    let hexs = |s: &str| s.bytes().map(|b| format!("{b:02x}")).collect::<String>(); let ok = |c: String| match wpa(&c) { Some(r) if r.starts_with("OK") => Ok(()), _ => Err("Wi-Fi didn't accept those details".to_string()) };
+    for l in wpa("LIST_NETWORKS").unwrap_or_default().lines().skip(1) { let f: Vec<&str> = l.split('\t').collect(); if f.len() > 1 && plain(f[1]) == n.name { wpa(&format!("REMOVE_NETWORK {}", f[0])); } }
+    let id = wpa("ADD_NETWORK").ok_or("Wi-Fi isn't responding")?; let id = id.trim().to_string(); ok(format!("SET_NETWORK {id} ssid {}", hexs(&n.name)))?;
+    if n.lock { if pass.len() < 8 { wpa(&format!("REMOVE_NETWORK {id}")); return Err("Wi-Fi passwords have at least 8 characters".into()) } let p: String = pass.chars().filter(|c| *c != '"').collect(); if p != pass { return Err("Passwords containing \" aren't supported yet".into()) }
+        if n.sae_only { ok(format!("SET_NETWORK {id} key_mgmt SAE"))?; ok(format!("SET_NETWORK {id} ieee80211w 2"))?; ok(format!("SET_NETWORK {id} sae_password \"{pass}\""))? } else { ok(format!("SET_NETWORK {id} key_mgmt WPA-PSK WPA-PSK-SHA256"))?; ok(format!("SET_NETWORK {id} ieee80211w 1"))?; ok(format!("SET_NETWORK {id} psk \"{pass}\""))? }
+    } else { ok(format!("SET_NETWORK {id} key_mgmt NONE"))? }
+    ok(format!("SELECT_NETWORK {id}"))?; wpa("ENABLE_NETWORK all"); Ok(())
+}
+
+// ------------------------------------------------------------ the Settings window
+#[derive(Clone, Copy, PartialEq)]
+enum Act { Page(usize), Set(usize, usize), Theme(usize), Net(usize), Connect, Cancel, Rescan, Forget, PwField, Show, Do(u8), Src }
+/// One choice of several, saved under `key`. The first number is the default.
+struct Opt { page: usize, title: &'static str, key: &'static str, def: i64, vals: &'static [(&'static str, i64)], note: &'static str }
+const ONOFF: &[(&str, i64)] = &[("On", 1), ("Off", 0)];
+const SPEED: &[(&str, i64)] = &[("Slowest", 1), ("Slow", 2), ("Normal", 3), ("Fast", 4), ("Fastest", 5)];
+const PAGES: [(&str, Icon); 11] = [("Appearance", Icon::Image), ("Network", Icon::Web), ("Trackpad and mouse", Icon::Pad), ("Keyboard", Icon::Keys), ("Documents", Icon::Doc), ("Browser", Icon::Search), ("Power and screen", Icon::Power), ("Date and time", Icon::Clock), ("Boot menu", Icon::Menu), ("Updates", Icon::Reload), ("About", Icon::Gear)];
+const OPTS: &[Opt] = &[
+    Opt { page: 0, title: "Size of everything", key: "scale", def: 0, vals: &[("100%", 100), ("125%", 125), ("150%", 150), ("175%", 175), ("200%", 200)], note: "" },
+    Opt { page: 0, title: "Home screen picture", key: "wall", def: 1, vals: &[("Hills", 1), ("Plain colour", 0)], note: "" },
+    Opt { page: 0, title: "Recent documents on the home screen", key: "recent", def: 1, vals: ONOFF, note: "" },
+    Opt { page: 0, title: "Show the date next to the clock", key: "bardate", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 2, title: "Pointer speed", key: "ptr", def: 3, vals: SPEED, note: "" },
+    Opt { page: 2, title: "Scrolling speed", key: "scroll", def: 3, vals: SPEED, note: "" },
+    Opt { page: 2, title: "Tap to click", key: "pad_tap", def: 1, vals: ONOFF, note: "One finger clicks, two fingers right-click." },
+    Opt { page: 2, title: "Two-finger scrolling moves", key: "pad_natural", def: 1, vals: &[("The page, like a phone", 1), ("The scroll bar, like a wheel", 0)], note: "" },
+    Opt { page: 2, title: "Three-finger swipes", key: "pad_swipe", def: 1, vals: ONOFF, note: "Left or right switches window, up goes to the home screen." },
+    Opt { page: 2, title: "Ignore the trackpad while typing", key: "pad_typing", def: 1, vals: ONOFF, note: "" },
+    Opt { page: 2, title: "Main mouse button", key: "lefty", def: 0, vals: &[("Left", 0), ("Right", 1)], note: "" },
+    Opt { page: 2, title: "Reverse the mouse wheel", key: "mouse_natural", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 3, title: "Layout", key: "keyboard", def: 0, vals: &[("UK", 0), ("US", 1)], note: "" },
+    Opt { page: 3, title: "Delay before a held key repeats", key: "rep_delay", def: 400, vals: &[("Short", 250), ("Normal", 400), ("Long", 600)], note: "" },
+    Opt { page: 3, title: "Repeat speed", key: "rep_rate", def: 30, vals: &[("Slow", 15), ("Normal", 30), ("Fast", 50)], note: "" },
+    Opt { page: 3, title: "Caps Lock key acts as", key: "caps", def: 0, vals: &[("Caps Lock", 0), ("Ctrl", 1), ("Esc", 2)], note: "" },
+    Opt { page: 4, title: "Font for new documents", key: "doc_font", def: 0, vals: &[("Calibri", 0), ("Arial", 1), ("Times New Roman", 2), ("Cambria", 3)], note: "" },
+    Opt { page: 4, title: "Text size for new documents", key: "doc_size", def: 11, vals: &[("10", 10), ("11", 11), ("12", 12), ("14", 14)], note: "" },
+    Opt { page: 4, title: "Paper for new documents", key: "doc_paper", def: 0, vals: &[("A4", 0), ("US Letter", 1)], note: "" },
+    Opt { page: 4, title: "Save automatically", key: "autosave", def: 0, vals: &[("Off", 0), ("Every minute", 60), ("Every 5 minutes", 300)], note: "Works once a document has a name. It saves over the same file." },
+    Opt { page: 4, title: "Zoom when a document opens", key: "doc_zoom", def: 100, vals: &[("80%", 80), ("100%", 100), ("125%", 125), ("150%", 150)], note: "" },
+    Opt { page: 5, title: "Search with", key: "search", def: 0, vals: &[("DuckDuckGo", 0), ("Mojeek", 1), ("Wikipedia", 2)], note: "" },
+    Opt { page: 5, title: "Load pictures", key: "web_pics", def: 1, vals: ONOFF, note: "Turning this off saves data and makes pages load faster." },
+    Opt { page: 5, title: "Page size", key: "web_zoom", def: 100, vals: &[("90%", 90), ("100%", 100), ("110%", 110), ("125%", 125), ("150%", 150)], note: "Used for newly opened pages." },
+    Opt { page: 5, title: "Always use the simple reading view", key: "web_simple", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 6, title: "Turn the screen black after", key: "blank", def: 10, vals: &[("Never", 0), ("2 min", 2), ("5 min", 5), ("10 min", 10), ("30 min", 30)], note: "Any key or movement brings it back." },
+    Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2)], note: "" },
+    Opt { page: 6, title: "Processor", key: "cpu_mode", def: 0, vals: &[("Balanced", 0), ("Fastest", 1), ("Save battery", 2)], note: "Does nothing on PCs that manage this themselves." },
+    Opt { page: 7, title: "Clock", key: "clock12", def: 0, vals: &[("24-hour", 0), ("12-hour", 1)], note: "" },
+    Opt { page: 8, title: "Show the boot menu for", key: "boot_wait", def: 5, vals: &[("Skip it", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("Until I choose", -1)], note: "With Skip it, hold Shift or tap Esc while starting to see the menu." },
+    Opt { page: 8, title: "Start this if I don't choose", key: "boot_pick", def: 0, vals: &[("Wisp", 0), ("Whatever I used last", 1), ("Windows", 2), ("Linux", 3)], note: "" },
+    Opt { page: 9, title: "Check for updates once a day", key: "update_auto", def: 1, vals: ONOFF, note: "It only tells you. Nothing installs until you say so." },
+];
+fn val(o: &Opt) -> i64 { if o.key == "scale" { SCALE.load(std::sync::atomic::Ordering::Relaxed) as i64 } else { num(o.key).unwrap_or(o.def) } }
+fn cpu_mode() { let m = num("cpu_mode").unwrap_or(0); let (gov, epp): (&[&str], &str) = match m { 1 => (&["performance"], "performance"), 2 => (&["powersave"], "power"), _ => (&["schedutil", "ondemand", "powersave"], "balance_performance") };
+    for c in std::fs::read_dir("/sys/devices/system/cpu").into_iter().flatten().flatten() { let d = c.path().join("cpufreq"); let have = std::fs::read_to_string(d.join("scaling_available_governors")).unwrap_or_default(); if let Some(g) = gov.iter().find(|g| have.split_whitespace().any(|h| h == **g)) { let _ = std::fs::write(d.join("scaling_governor"), g); } let _ = std::fs::write(d.join("energy_performance_preference"), epp); } }
+/// Apply saved choices that live outside the desktop.
+pub fn apply_all() { if num("cpu_mode").unwrap_or(0) != 0 { cpu_mode() } }
+fn light() -> Option<std::path::PathBuf> { std::fs::read_dir("/sys/class/backlight").ok()?.flatten().next().map(|e| e.path()) }
+pub fn brightness() -> Option<i64> { let d = light()?; let g = |n: &str| std::fs::read_to_string(d.join(n)).ok()?.trim().parse::<i64>().ok(); Some(g("brightness")? * 100 / g("max_brightness")?.max(1)) }
+pub fn set_brightness(p: i64) { if let Some(d) = light() { if let Some(m) = std::fs::read_to_string(d.join("max_brightness")).ok().and_then(|m| m.trim().parse::<i64>().ok()) { let _ = std::fs::write(d.join("brightness"), (p.clamp(5, 100) * m / 100).max(1).to_string()); } } }
+
+pub struct Settings { hits: Hits<Act>, page: usize, nets: Vec<Net>, ask: Option<(Net, Field)>, st: (Option<String>, String), msg: String, ticks: u32, trying: u32, scroll: i32, tall: i32, src: Field, src_on: bool, up: crate::update::Shared }
+impl Settings {
+    pub fn new(up: crate::update::Shared) -> Settings { wpa("SCAN"); let mut s = Settings { hits: Hits::default(), page: 0, nets: vec![], ask: None, st: (None, String::new()), msg: String::new(), ticks: 0, trying: 0, scroll: 0, tall: 0, src: Field::new(&get("update_from").unwrap_or_default()), src_on: false, up }; s.refresh(); s }
+    pub fn at(mut self, p: usize) -> Settings { self.page = p; self }
+    fn refresh(&mut self) { self.nets = scan(); self.st = status() }
+    fn connect(&mut self) { if let Some((n, f)) = self.ask.take() { match join(&n, &f.text()) { Ok(()) => { self.msg = format!("Connecting to {}…", n.name); self.trying = 1; self.ask = Some((n, f)); self.ask.as_mut().unwrap().1.secret = true } Err(e) => { self.msg = e; self.ask = Some((n, f)) } } } }
+    fn keep_src(&mut self) { if self.src_on { self.src_on = false; put("update_from", self.src.text().trim()) } }
+    fn act(&mut self, a: Act, cx: &mut Cx) {
+        if a != Act::Src { self.keep_src() }
+        match a {
+            Act::Page(p) => { self.page = p; self.scroll = 0; self.msg.clear() }
+            Act::Set(i, j) => { let o = &OPTS[i]; let v = o.vals[j].1; put(o.key, &v.to_string()); match o.key { "scale" => SCALE.store(v as u32, std::sync::atomic::Ordering::Relaxed), "cpu_mode" => cpu_mode(), "boot_wait" | "boot_pick" => crate::boot::save_menu(), _ => {} } }
+            Act::Net(i) => if let Some(n) = self.nets.get(i).cloned() { self.msg.clear(); if n.ent { self.msg = "This network needs a work or school login, which isn't supported yet.".into() } else { let l = n.lock; self.ask = Some((n, Field { secret: true, ..Default::default() })); if !l { self.connect() } } },
+            Act::Connect => self.connect(), Act::Cancel => { self.ask = None; self.msg.clear(); self.trying = 0 } Act::Rescan => { wpa("SCAN"); self.msg = "Looking for networks…".into() }
+            Act::Forget => { if let Some(id) = wpa("STATUS").and_then(|s| s.lines().find_map(|l| l.strip_prefix("id=").map(|s| s.to_string()))) { wpa(&format!("REMOVE_NETWORK {id}")); wpa("SAVE_CONFIG"); } self.refresh() }
+            Act::Theme(i) => cx.cmds.push(Cmd::Theme(i)), Act::Show => if let Some((_, f)) = &mut self.ask { f.secret = !f.secret }, Act::PwField => {} Act::Src => self.src_on = true,
+            Act::Do(n) => match n {
+                0..=10 if self.page == 7 => { put("zone", &n.to_string()); crate::clock::set_zone(n as usize) }
+                20 => { let _ = std::process::Command::new("/bin/sh").arg("-c").arg("timeout 15 ntpd -n -q -p pool.ntp.org -p time.cloudflare.com").spawn().map(|mut c| std::thread::spawn(move || { let _ = c.wait(); })); cx.toast("Asking the internet for the time…") }
+                21 => { let _ = std::fs::remove_file(crate::files::home().join("system/bookmarks.txt")); cx.toast("Bookmarks cleared") }
+                30 => crate::update::start(&self.up, false), 31 => crate::update::start(&self.up, true), 32 => cx.cmds.push(Cmd::Reboot), 33 => match crate::update::go_back() { Ok(v) => { self.up.lock().unwrap().ready = true; self.up.lock().unwrap().line = format!("Version {v} will start next time. Restart to use it.") } Err(e) => cx.toast(e) },
+                40 => match crate::boot::report() { Ok(_) => cx.toast("Saved “Wisp hardware report” in Documents"), Err(e) => cx.toast(format!("Couldn't save it: {e}")) }, 41 => cx.cmds.push(Cmd::Perf(0)),
+                42 => self.msg = "reset".into(), 43 => { let keep = get("update_from"); STORE.lock().unwrap().clear(); put("update_from", &keep.unwrap_or_default()); cx.cmds.push(Cmd::Theme(0)); crate::clock::set_zone(0); crate::boot::save_menu(); self.msg.clear(); cx.toast("Settings are back to how they started") }
+                50..=150 => set_brightness(n as i64 - 50), _ => {} }
+        }
+    }
+}
+struct Pen<'a> { c: &'a mut Canvas, cx: &'a Cx, hits: &'a mut Hits<Act>, x: i32, y: i32, w: i32 }
+impl Pen<'_> {
+    fn head(&mut self, t: &str) { self.c.text(self.x as f32, self.y as f32 + sf(16.0), t, ui(15.0).b(), col::ink()); self.y += s(28) }
+    fn text(&mut self, t: &str, k: u32) { let f = ui(13.5); let mut x = self.x as f32; self.y += s(14); for w in t.split(' ') { let n = width(w, f); if x + n > (self.x + self.w) as f32 { x = self.x as f32; self.y += s(20) } x = self.c.text(x, self.y as f32, w, f, k) + advance(' ', f) } self.y += s(12) }
+    fn chips(&mut self, v: Vec<(String, Act, bool)>) { let f = ui(14.0); let mut x = self.x; for (t, a, on) in v { let w = width(&t, f) as i32 + s(28); if x + w > self.x + self.w { x = self.x; self.y += s(40) } let r = Rect::new(x, self.y, w, s(34)); self.c.boxed(r, s(17), s(1), if on { col::acc() } else { col::line() }, if on { col::acc_soft() } else if self.cx.over(r) { col::hover() } else { col::paper() }); self.c.text(r.x as f32 + sf(14.0), mid(r, f), &t, f, col::ink()); self.hits.add(r, a); x += w + s(8) } self.y += s(44) }
+    fn button(&mut self, t: &str, a: Act, main: bool) { let w = width(t, ui(14.0)) as i32 + s(36); let r = Rect::new(self.x, self.y, w, s(36)); button(self.c, self.cx, r, t, main); self.hits.add(r, a); self.y += s(46) }
+}
+impl App for Settings {
+    fn title(&self) -> String { "Settings".into() }
+    fn icon(&self) -> Icon { Icon::Gear }
+    fn draw(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
+        c.fill(a, col::paper()); self.hits.clear(); cx.cursor = Cursor::Arrow; let narrow = a.w < s(760); let sw = if narrow { s(54) } else { s(216) }; let side = Rect::new(a.x, a.y, sw, a.h); c.fill(side, col::bg()); let ih = s(40).min((a.h - s(16)) / PAGES.len() as i32);
+        for (i, (t, ic)) in PAGES.iter().enumerate() { let r = Rect::new(side.x + s(8), side.y + s(8) + ih * i as i32, sw - s(16), ih - s(2)); if i == self.page { c.round(r, s(7), col::acc_soft()) } else if cx.over(r) { c.round(r, s(7), col::hover()) } icon(c, *ic, Rect::new(r.x + s(10), r.y + (r.h - s(17)) / 2, s(17), s(17)), col::acc()); if !narrow { c.text(r.x as f32 + sf(38.0), mid(r, ui(14.0)), t, ui(14.0), col::ink()); } self.hits.add(r, Act::Page(i)) }
+        let body = Rect::new(a.x + sw, a.y, a.w - sw, a.h); let old = c.push_clip(body); self.scroll = self.scroll.clamp(0, (self.tall - body.h).max(0)); let cxr: &Cx = cx; let first = self.hits.v.len(); let x = body.x + s(30);
+        let mut p = Pen { c, cx: cxr, hits: &mut self.hits, x, y: body.y + s(20) - self.scroll, w: (body.w - s(60)).min(s(620)) };
+        p.c.text(x as f32, p.y as f32 + sf(20.0), PAGES[self.page].0, ui(24.0).b(), col::ink()); p.y += s(44);
+        match self.page {
+            0 => { p.head("Theme"); let per = if p.w > s(440) { 3 } else { 2 }; let tw = (p.w - s(10) * (per - 1)) / per; let th = s(84); let y = p.y; let c = &mut *p.c;
+                for (i, t) in col::THEMES.iter().enumerate() { let i = i as i32; let r = Rect::new(x + (tw + s(10)) * (i % per), y + (th + s(10)) * (i / per), tw, th); let on = col::index() == i as usize; c.boxed(r, s(9), if on { s(3) } else { s(1) }, if on { col::acc() } else { col::line() }, t.sky[1]); let q = r.inset(if on { s(3) } else { s(1) }); c.fill(Rect::new(q.x, q.y + q.h / 2, q.w, q.h / 2 - s(30)), t.sky[3]); c.round(Rect::new(q.x + q.w - s(24), q.y + s(8), s(13), s(13)), s(7), t.orb); c.round(Rect::new(q.x + s(9), q.y + s(9), s(44), s(26)), s(4), t.paper); c.fill(Rect::new(q.x + s(15), q.y + s(16), s(24), s(3)), t.ink); c.fill(Rect::new(q.x + s(15), q.y + s(24), s(16), s(4)), t.acc); let b = Rect::new(q.x, q.y + q.h - s(28), q.w, s(28)); c.round(b, s(7), t.bar); c.fill(Rect::new(b.x, b.y, b.w, s(8)), t.bar); c.text(b.x as f32 + sf(10.0), mid(b, ui(13.0)), t.name, ui(13.0), t.bar_txt); p.hits.add(r, Act::Theme(i as usize)) }
+                p.y += (col::THEMES.len() as i32 + per - 1) / per * (th + s(10)) + s(16) }
+            1 => { let wired = std::fs::read_dir("/sys/class/net").map_or(false, |d| d.flatten().any(|e| { let n = e.file_name().to_string_lossy().to_string(); n.starts_with('e') && std::fs::read_to_string(e.path().join("operstate")).map_or(false, |s| s.trim() == "up") })); let on = online();
+                let line = match (&self.st.0, wired, on) { (_, true, true) => "Connected by cable".into(), (_, true, false) => "Cable plugged in, waiting for an address…".to_string(), (Some(n), _, true) if self.st.1 == "COMPLETED" => format!("Connected to {n}"), (Some(n), _, _) if self.st.1 == "COMPLETED" => format!("Joined {n}, waiting for an address…"), _ => "Not connected".into() }; p.text(&line, if on { col::acc() } else { col::soft() });
+                if wifi_dev().is_none() { p.text("No Wi-Fi card found, or its driver isn't included. A network cable or a phone with USB tethering will work.", col::soft()) } else {
+                    let mut v = vec![("Scan again".to_string(), Act::Rescan, false)]; if self.st.1 == "COMPLETED" { v.push(("Forget this Wi-Fi".into(), Act::Forget, false)) } p.chips(v);
+                    if let Some((n, fd)) = &mut self.ask { let f = ui(14.0); let r = Rect::new(x, p.y, p.w, s(124)); p.c.round(r, s(8), col::bg()); p.c.text_fit((x + s(14)) as f32, r.y as f32 + sf(26.0), &format!("Password for {}", n.name), f.b(), col::ink(), p.w as f32 - sf(28.0)); let t = Rect::new(x + s(14), r.y + s(38), p.w - s(98), s(34)); p.c.boxed(t, s(5), s(1), col::acc(), col::paper()); fd.draw(p.c, t, f, true, "", cxr.blink); p.hits.add(t, Act::PwField); let r2 = Rect::new(t.x + t.w + s(8), t.y, s(62), t.h); button(p.c, cxr, r2, if fd.secret { "Show" } else { "Hide" }, false); p.hits.add(r2, Act::Show); let r2 = Rect::new(x + s(14), r.y + s(82), s(90), s(32)); button(p.c, cxr, r2, "Connect", true); p.hits.add(r2, Act::Connect); let r2 = Rect::new(x + s(112), r.y + s(82), s(80), s(32)); button(p.c, cxr, r2, "Cancel", false); p.hits.add(r2, Act::Cancel); p.y += s(134) }
+                    if !self.msg.is_empty() { p.text(&self.msg, col::ink()) }
+                    for (i, n) in self.nets.iter().enumerate() { let f = ui(14.0); let r = Rect::new(x, p.y, p.w, s(38)); if cxr.over(r) { p.c.round(r, s(6), col::hover()) } let bars = if n.dbm > -55 { 4 } else if n.dbm > -67 { 3 } else if n.dbm > -78 { 2 } else { 1 }; for b in 0..4 { let bh = s(4 + 4 * b); p.c.fill(Rect::new(r.x + s(10 + 6 * b), r.y + s(28) - bh, s(4), bh), if b < bars { col::acc() } else { col::line() }) } let me = self.st.0.as_deref() == Some(&n.name) && self.st.1 == "COMPLETED"; p.c.text_fit(r.x as f32 + sf(46.0), mid(r, f), &n.name, if me { f.b() } else { f }, col::ink(), p.w as f32 - sf(140.0)); p.c.text((r.x + r.w) as f32 - sf(82.0), mid(r, ui(12.0)), if me { "connected" } else if n.lock { "password" } else { "open" }, ui(12.0), col::soft()); p.hits.add(r, Act::Net(i)); p.y += s(38) }
+                    if self.nets.is_empty() { p.text("Looking for networks…", col::soft()) } } }
+            _ => {} }
+        if self.page == 7 { p.head("Time zone"); let z = num("zone").unwrap_or(0); p.chips(crate::clock::ZONES.iter().enumerate().map(|(i, t)| (t.0.to_string(), Act::Do(i as u8), z == i as i64)).collect()) }
+        if self.page == 6 { match brightness() { Some(b) => { p.head("Brightness"); p.chips([10, 25, 40, 55, 70, 85, 100].iter().map(|v| (format!("{v}%"), Act::Do(50 + *v as u8), (b - v).abs() < 8)).collect()) } None => p.text("This screen's brightness can't be changed from Wisp. Try the PC's own brightness keys.", col::soft()) } }
+        for (i, o) in OPTS.iter().enumerate().filter(|o| o.1.page == self.page) { let v = val(o); p.head(o.title); p.chips(o.vals.iter().enumerate().map(|(j, t)| (t.0.to_string(), Act::Set(i, j), t.1 == v)).collect()); if !o.note.is_empty() { p.y -= s(8); p.text(o.note, col::soft()) } p.y += s(6) }
+        match self.page {
+            2 => { p.head("What Wisp has found"); let v = crate::input::FOUND.lock().unwrap().clone(); for d in &v { p.text(d, col::soft()) } if !v.iter().any(|d| d.starts_with("Trackpad")) { p.text("No trackpad found. On a laptop, save a hardware report from the About page: it shows which part is missing.", col::bad()) } }
+            5 => { p.button("Clear bookmarks", Act::Do(21), false) } 7 => p.button("Set the clock from the internet", Act::Do(20), false),
+            8 => p.text("The menu also lists Windows and Linux when they are on this PC. Choosing one starts it as normal. If Windows ever asks for a BitLocker key after starting this way, start it from the PC's own menu instead.", col::soft()),
+            9 => { let g = self.up.lock().unwrap().clone(); p.head("Get updates from"); let r = Rect::new(x, p.y, p.w.min(s(420)), s(36)); p.c.boxed(r, s(6), s(1), if self.src_on { col::acc() } else { col::line() }, col::paper()); self.src.draw(p.c, r, ui(14.0), self.src_on, "yourname/wisp", cxr.blink); p.hits.add(r, Act::Src); p.y += s(42); p.text("A GitHub project, or a full https:// address. Only use one you trust: updates have full control of the PC.", col::soft()); p.y += s(8);
+                p.text(&format!("This is version {}. {}", crate::update::VERSION, g.line), col::ink()); if let Some(n) = &g.news { if !n.notes.is_empty() { p.text(&n.notes, col::soft()) } } if g.busy { let r = Rect::new(x, p.y + s(6), p.w.min(s(420)), s(8)); p.c.round(r, s(4), col::line()); p.c.round(Rect::new(r.x, r.y, (r.w as f32 * g.done) as i32, r.h), s(4), col::acc()); p.y += s(30) } else { p.y += s(6); if g.ready { p.button("Restart now", Act::Do(32), true) } else if g.news.is_some() { p.button("Download and install", Act::Do(31), true) } else { p.button("Check now", Act::Do(30), true) } }
+                if let (Some(v), false) = (crate::update::previous(), g.busy || g.ready) { p.button(&format!("Go back to version {}", v.trim()), Act::Do(33), false) } }
+            10 => { for l in crate::perf::info().lines() { p.text(l, col::soft()) } p.text(&format!("Screen      {} x {}", p.c.w, p.c.h), col::soft()); p.y += s(10); p.button("Save hardware report", Act::Do(40), false); p.y -= s(6); p.text("Lists this PC's parts and drivers in a text file, for sorting out things that don't work.", col::soft()); p.y += s(8); p.button("Open Performance", Act::Do(41), false); if self.msg == "reset" { p.button("Yes, reset every setting", Act::Do(43), true) } else { p.button("Reset all settings", Act::Do(42), false) } }
+            _ => {} }
+        self.tall = p.y + self.scroll - body.y + s(30); for h in &mut self.hits.v[first..] { h.0 = h.0.inter(body) }
+        if self.tall > body.h { let t = (body.h * body.h / self.tall).max(s(36)); let r = Rect::new(body.x + body.w - s(11), body.y + (body.h - t) * self.scroll / (self.tall - body.h).max(1), s(7), t); c.round(r, s(4), col::faint()) } c.clip = old;
+    }
+    fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
+        match e {
+            Event::Wheel { dy, .. } => { self.scroll = (self.scroll + dy).clamp(0, self.tall); true }
+            Event::Down { x, y, shift, right: false, .. } => { match self.hits.at(x, y) { Some(f @ (Act::PwField | Act::Src)) => { let r = self.hits.v.iter().find(|h| h.1 == f).unwrap().0; if f == Act::Src { self.src_on = true; self.src.click(r, x, ui(14.0), shift) } else if let Some((_, f)) = &mut self.ask { f.click(r, x, ui(14.0), shift) } } Some(a) => self.act(a, cx), None => self.keep_src() } true }
+            Event::Move { x, y, .. } => self.hits.hover(x, y),
+            Event::Key(k) => { if self.src_on { match k.code { key::ENTER | key::ESC | key::TAB => self.keep_src(), _ => { self.src.key(k, cx); } } return true } if let (Some((_, f)), 1) = (&mut self.ask, self.page) { match k.code { key::ENTER => self.connect(), key::ESC => self.act(Act::Cancel, cx), _ => { f.key(k, cx); } } return true } match k.code { key::DOWN => self.act(Act::Page((self.page + 1) % PAGES.len()), cx), key::UP => self.act(Act::Page((self.page + PAGES.len() - 1) % PAGES.len()), cx), key::PGDN => self.scroll += s(300), key::PGUP => self.scroll = (self.scroll - s(300)).max(0), _ => return false } true }
+            Event::Tick => {
+                if self.page != 1 && self.trying == 0 { return self.page == 9 || self.page == 10 } self.ticks += 1; self.refresh();
+                if self.trying > 0 { self.trying += 1; let want = self.ask.as_ref().map(|a| a.0.name.clone()); if self.st.1 == "COMPLETED" && self.st.0 == want { self.trying = 0; self.ask = None; self.msg = "Connected. This network will be remembered.".into(); wpa("SAVE_CONFIG"); } else if self.trying > 18 { self.trying = 0; self.msg = "Couldn't connect. Check the password and try again.".into() } }
+                else if self.ticks % 15 == 0 && self.ask.is_none() { wpa("SCAN"); } else if self.msg.starts_with("Looking") && self.ticks % 4 == 0 { self.msg.clear() } true
+            }
+            _ => false,
+        }
+    }
+}

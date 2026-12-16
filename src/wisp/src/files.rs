@@ -1,0 +1,105 @@
+//! "Files": browse Documents on the Wisp stick and any other USB sticks plugged in.
+use crate::gfx::*;
+use crate::ui::*;
+use std::path::{Path, PathBuf};
+
+pub struct Place { pub name: String, pub path: PathBuf }
+/// Folder where everything lasting is kept (the USB stick's own partition).
+pub fn home() -> PathBuf { std::env::var_os("WISP_HOME").map(PathBuf::from).unwrap_or("/usb".into()) }
+pub fn places() -> Vec<Place> {
+    let d = home().join("Documents"); let _ = std::fs::create_dir_all(&d);
+    let mut v = vec![Place { name: "Documents".into(), path: d }];
+    let media = std::env::var_os("WISP_MEDIA").map(PathBuf::from).unwrap_or("/media".into());
+    if let Ok(r) = std::fs::read_dir(media) { let mut o: Vec<_> = r.flatten().map(|e| Place { name: e.file_name().to_string_lossy().into(), path: e.path() }).collect(); o.sort_by(|a, b| a.name.cmp(&b.name)); v.extend(o) }
+    v
+}
+/// Write a file so that a power cut can't leave it half written: write beside it, flush, then swap in.
+pub fn write_safe(p: &Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let nice = |e: std::io::Error| match e.raw_os_error() { Some(libc::ENOSPC) => "the drive is full".to_string(), Some(libc::EROFS) => "the drive is read-only".to_string(), _ => e.to_string() };
+    let dir = p.parent().ok_or("bad path")?; std::fs::create_dir_all(dir).map_err(nice)?;
+    let tmp = dir.join(format!("~saving-{}.tmp", std::process::id()));
+    let r = (|| { let mut f = std::fs::File::create(&tmp)?; f.write_all(data)?; f.sync_all()?; drop(f); std::fs::rename(&tmp, p)?; if let Ok(d) = std::fs::File::open(dir) { let _ = d.sync_all(); } Ok(()) })();
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); } r.map_err(nice)
+}
+/// Pick "name 2.ext", "name 3.ext"… if the name is taken.
+pub fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let p = dir.join(name); if !p.exists() { return p } let (a, b) = match name.rfind('.') { Some(i) if i > 0 => name.split_at(i), _ => (name, "") };
+    (2..).map(|i| dir.join(format!("{a} {i}{b}"))).find(|p| !p.exists()).unwrap()
+}
+pub struct Entry { pub name: String, pub path: PathBuf, pub dir: bool, pub size: u64, pub time: i64 }
+pub fn list(d: &Path) -> Vec<Entry> {
+    let mut v: Vec<Entry> = std::fs::read_dir(d).map(|r| r.flatten().filter_map(|e| { let name = e.file_name().to_string_lossy().to_string(); if name.starts_with('.') || name.starts_with('~') || name == "System Volume Information" { return None } let m = e.metadata().ok()?; use std::os::unix::fs::MetadataExt; Some(Entry { name, path: e.path(), dir: m.is_dir(), size: m.len(), time: m.mtime() }) }).collect()).unwrap_or_default();
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))); v
+}
+pub fn kind(n: &str) -> Icon { match n.rsplit('.').next().unwrap_or("").to_lowercase().as_str() { "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" => Icon::Image, "html" | "htm" => Icon::Web, _ => Icon::Doc } }
+pub fn human(n: u64) -> String { if n < 1024 { format!("{n} B") } else if n < 1 << 20 { format!("{} KB", n >> 10) } else { format!("{:.1} MB", n as f64 / 1048576.0) } }
+
+#[derive(Clone, Copy, PartialEq)]
+enum Act { Place(usize), Row(usize), Up, NewFolder, Open, Rename, Copy, Delete, Yes, No, Cover, Field }
+enum Ask { None, Delete, Name(Field, bool) }
+pub struct Files { dir: PathBuf, root: usize, rows: Vec<Entry>, sel: Option<usize>, scroll: i32, hits: Hits<Act>, ask: Ask, seen: usize }
+impl Files {
+    pub fn new() -> Files { let mut f = Files { dir: places()[0].path.clone(), root: 0, rows: vec![], sel: None, scroll: 0, hits: Hits::default(), ask: Ask::None, seen: 0 }; f.load(); f }
+    fn load(&mut self) { self.rows = list(&self.dir); if self.sel.map_or(false, |s| s >= self.rows.len()) { self.sel = None } }
+    fn go(&mut self, d: PathBuf) { self.dir = d; self.sel = None; self.scroll = 0; self.load() }
+    fn open(&mut self, cx: &mut Cx) { if let Some(e) = self.sel.and_then(|i| self.rows.get(i)) { if e.dir { let p = e.path.clone(); self.go(p) } else { cx.cmds.push(Cmd::File(e.path.clone())) } } }
+    fn act(&mut self, a: Act, cx: &mut Cx) {
+        let pl = places(); let sel = self.sel.and_then(|i| self.rows.get(i)).map(|e| (e.name.clone(), e.path.clone(), e.dir));
+        match a {
+            Act::Place(i) => if let Some(p) = pl.get(i) { self.root = i; self.go(p.path.clone()) },
+            Act::Up => if pl.get(self.root).map_or(false, |p| p.path != self.dir) { let p = self.dir.parent().unwrap().to_path_buf(); self.go(p) },
+            Act::Open => self.open(cx), Act::NewFolder => { let mut f = Field::new("New folder"); f.all(); self.ask = Ask::Name(f, true) }
+            Act::Rename => if let Some(s) = sel { let mut f = Field::new(&s.0); f.sel = 0; f.cur = s.0.rfind('.').filter(|_| !s.2).map_or(f.t.len(), |i| s.0[..i].chars().count()); self.ask = Ask::Name(f, false) },
+            Act::Delete => if sel.is_some() { self.ask = Ask::Delete },
+            Act::Copy => if let Some(s) = sel {
+                let to = if self.root == 0 { pl.get(1) } else { pl.first() };
+                match to { Some(t) if !s.2 => { let d = free_name(&t.path, &s.0); match std::fs::read(&s.1).map_err(|e| e.to_string()).and_then(|b| write_safe(&d, &b)) { Ok(()) => cx.toast(format!("Copied to {}", t.name)), Err(e) => cx.toast(format!("Couldn't copy: {e}")) } } Some(_) => cx.toast("Only files can be copied, not folders"), None => cx.toast("Plug in another USB stick to copy to") }
+            },
+            Act::No => self.ask = Ask::None,
+            Act::Yes => {
+                match std::mem::replace(&mut self.ask, Ask::None) {
+                    Ask::Delete => if let Some(s) = sel { let r = if s.2 { std::fs::remove_dir(&s.1) } else { std::fs::remove_file(&s.1) }; match r { Ok(()) => self.sel = None, Err(_) if s.2 => cx.toast("Empty the folder first"), Err(e) => cx.toast(format!("Couldn't delete: {e}")) } },
+                    Ask::Name(f, new) => { let n: String = f.text().trim().chars().filter(|c| !"/\\:*?\"<>|".contains(*c)).collect(); if !n.is_empty() && !n.starts_with('.') { let p = self.dir.join(&n); if p.exists() { cx.toast("That name is already used") } else { let r = if new { std::fs::create_dir(&p) } else if let Some(s) = sel { std::fs::rename(&s.1, &p) } else { Ok(()) }; if let Err(e) = r { cx.toast(format!("Couldn't do that: {e}")) } } } }
+                    Ask::None => {}
+                } unsafe { libc::sync() } self.load();
+            }
+            Act::Row(_) | Act::Cover | Act::Field => {}
+        }
+    }
+}
+impl App for Files {
+    fn title(&self) -> String { "Files".into() }
+    fn icon(&self) -> Icon { Icon::Folder }
+    fn draw(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
+        let pl = places(); if self.root >= pl.len() || !self.dir.exists() { self.root = 0; self.go(pl[0].path.clone()) } self.seen = pl.len();
+        self.hits.clear(); c.fill(a, col::paper()); let side = Rect::new(a.x, a.y, s(210), a.h); c.fill(side, col::bg());
+        for (i, p) in pl.iter().enumerate() { let r = Rect::new(side.x + s(10), side.y + s(14) + s(42) * i as i32, side.w - s(20), s(38)); if i == self.root { c.round(r, s(7), col::acc_soft()) } else if cx.over(r) { c.round(r, s(7), col::hover()) } icon(c, if i == 0 { Icon::Folder } else { Icon::Usb }, Rect::new(r.x + s(10), r.y + s(10), s(18), s(18)), col::acc()); c.text_fit(r.x as f32 + sf(38.0), mid(r, ui(14.0)), &p.name, ui(14.0), col::ink(), r.w as f32 - sf(46.0)); self.hits.add(r, Act::Place(i)) }
+        let x = side.x + side.w; let w = a.w - side.w; let top = Rect::new(x, a.y, w, s(54)); let mut bx = x + s(14);
+        let on = self.sel.is_some(); let other = if self.root == 0 { "Copy to USB" } else { "Copy to Documents" };
+        for (t, act, en) in [("Up", Act::Up, pl[self.root].path != self.dir), ("Open", Act::Open, on), ("Rename", Act::Rename, on), (other, Act::Copy, on), ("Delete", Act::Delete, on), ("New folder", Act::NewFolder, true)] { let bw = width(t, ui(14.0)) as i32 + s(26); let r = Rect::new(bx, top.y + s(11), bw, s(32)); if en { button(c, cx, r, t, false); self.hits.add(r, act) } else { c.boxed(r, s(6), s(1), col::line(), col::paper()); c.text(r.x as f32 + sf(13.0), mid(r, ui(14.0)), t, ui(14.0), col::faint()); } bx += bw + s(6) }
+        c.fill(Rect::new(x, top.y + top.h - 1, w, 1), col::line());
+        let body = Rect::new(x, a.y + top.h, w, a.h - top.h); let rh = s(40); let old = c.push_clip(body); self.scroll = self.scroll.clamp(0, (self.rows.len() as i32 * rh + s(10) - body.h).max(0));
+        if self.rows.is_empty() { c.text(x as f32 + sf(24.0), body.y as f32 + sf(44.0), "Nothing here yet. Documents you save will show up in this list.", ui(14.0), col::soft()); }
+        for (i, e) in self.rows.iter().enumerate() { let r = Rect::new(x + s(8), body.y + s(5) + i as i32 * rh - self.scroll, w - s(16), rh); if r.inter(body).empty() { continue } if self.sel == Some(i) { c.round(r, s(6), col::acc_soft()) } else if cx.over(r) { c.round(r, s(6), col::hover()) }
+            icon(c, if e.dir { Icon::Folder } else { kind(&e.name) }, Rect::new(r.x + s(12), r.y + s(11), s(18), s(18)), if e.dir { col::acc() } else { col::soft() });
+            let d = crate::clock::stamp(e.time); let sz = if e.dir { String::new() } else { human(e.size) };
+            c.text_fit(r.x as f32 + sf(42.0), mid(r, ui(14.0)), &e.name, ui(14.0), col::ink(), r.w as f32 - sf(290.0)); c.text(r.x as f32 + r.w as f32 - sf(230.0), mid(r, ui(13.0)), &d, ui(13.0), col::soft()); c.text(r.x as f32 + r.w as f32 - sf(70.0), mid(r, ui(13.0)), &sz, ui(13.0), col::soft()); self.hits.add(r.inter(body), Act::Row(i)) }
+        c.clip = old; cx.cursor = Cursor::Arrow;
+        let (t, sub, yes) = match &self.ask { Ask::None => return, Ask::Delete => (format!("Delete “{}”?", self.sel.and_then(|i| self.rows.get(i)).map_or("", |e| &e.name)), "This can't be undone.", "Delete"), Ask::Name(_, n) => (if *n { "New folder" } else { "Rename" }.to_string(), "", "OK") };
+        c.fill(a, 0x66101c20); self.hits.clear(); self.hits.add(a, Act::Cover); let m = Rect::new(a.x + (a.w - s(440)) / 2, a.y + s(90), s(440), s(180)); c.round(m, s(12), col::paper());
+        c.text_fit((m.x + s(24)) as f32, m.y as f32 + sf(42.0), &t, ui(18.0).b(), col::ink(), m.w as f32 - sf(48.0)); c.text((m.x + s(24)) as f32, m.y as f32 + sf(74.0), sub, ui(14.0), col::soft());
+        if let Ask::Name(f, _) = &mut self.ask { let r = Rect::new(m.x + s(24), m.y + s(58), m.w - s(48), s(38)); c.boxed(r, s(6), s(1), col::acc(), col::paper()); f.draw(c, r, ui(15.0), true, "Name", cx.blink); self.hits.add(r, Act::Field) }
+        let r = Rect::new(m.x + s(24), m.y + s(122), s(100), s(36)); button(c, cx, r, yes, true); self.hits.add(r, Act::Yes); let r = Rect::new(m.x + s(134), m.y + s(122), s(100), s(36)); button(c, cx, r, "Cancel", false); self.hits.add(r, Act::No);
+    }
+    fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
+        match e {
+            Event::Down { x, y, clicks, right: false, shift } => { match self.hits.at(x, y) { Some(Act::Row(i)) => { self.sel = Some(i); if clicks == 2 { self.open(cx) } } Some(Act::Field) => { let r = self.hits.v.iter().find(|h| h.1 == Act::Field).unwrap().0; if let Ask::Name(f, _) = &mut self.ask { f.click(r, x, ui(15.0), shift) } } Some(a) => self.act(a, cx), None => self.sel = None } true }
+            Event::Move { x, y, .. } => self.hits.hover(x, y),
+            Event::Wheel { dy, .. } => { self.scroll += dy; true }
+            Event::Key(k) => { if let Ask::None = self.ask { let n = self.rows.len(); match k.code { key::UP if n > 0 => self.sel = Some(self.sel.map_or(0, |s| s.saturating_sub(1))), key::DOWN if n > 0 => self.sel = Some(self.sel.map_or(0, |s| (s + 1).min(n - 1))), key::ENTER => self.open(cx), key::BACK => self.act(Act::Up, cx), key::DEL => self.act(Act::Delete, cx), key::F5 => self.load(), _ => return false } } else { match k.code { key::ENTER => self.act(Act::Yes, cx), key::ESC => self.ask = Ask::None, _ => if let Ask::Name(f, _) = &mut self.ask { f.key(k, cx); } } } true }
+            Event::Tick => { let n = places().len(); let r = n != self.seen; let before = self.rows.len(); self.load(); r || before != self.rows.len() }
+            _ => false,
+        }
+    }
+}

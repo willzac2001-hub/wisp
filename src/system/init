@@ -1,0 +1,75 @@
+#!/bin/sh
+# Wisp start-up. This is the first program Linux runs; everything lives in memory except
+# your documents, settings and the driver pack, which stay on the USB stick (mounted at /usb).
+export PATH=/bin:/sbin HOME=/ LD_LIBRARY_PATH=/lib
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+mkdir -p /dev/pts /dev/input; mount -t devpts devpts /dev/pts
+mkdir -p /run/wpa /tmp /usb /media /drv; mount -t tmpfs -o size=64m tmp /tmp
+echo 0 > /proc/sys/kernel/printk
+echo wisp > /proc/sys/kernel/hostname; ip link set lo up
+opt=$(cat /proc/cmdline)
+
+# Loading screen
+say() { echo "$*" > /run/splash; }
+say 12 "Waking up the hardware"
+case "$opt" in *wisp.messages*) ;; *) wisp splash & splash=$!;; esac
+
+# Ask every device what driver it wants. (-0: odd characters in one answer can't spoil the rest.)
+load() { find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | tr '\n' '\0' | xargs -0 modprobe -ab 2>/dev/null; }
+modprobe -a vfat nls_cp437 nls_iso8859-1 nls_utf8 sd_mod evdev loop squashfs usbhid hid_generic 2>/dev/null
+# Laptop trackpads sit behind several layers; load them in order, before the mouse driver hands over to them.
+modprobe -a i2c_i801 i2c_piix4 intel_lpss_pci intel_lpss_acpi idma64 i2c_designware_pci pinctrl_alderlake pinctrl_meteorlake rmi_smbus hid_rmi elan_i2c i2c_hid_acpi hid_multitouch psmouse 2>/dev/null
+load; mdev -df 2>/dev/null &
+
+# Find our stick by its name. Slow USB ports can take a few seconds to wake up.
+say 45 "Finding your stick"
+n=0
+while [ $n -lt 250 ]; do
+  d=$(blkid 2>/dev/null | grep 'LABEL="WISP"' | head -n1 | cut -d: -f1)
+  [ -n "$d" ] && mount -t vfat -o rw,noatime,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && break
+  [ $((n % 10)) = 5 ] && load
+  [ $n = 80 ] && say 50 "Still looking for your stick. Some USB ports are slow to start."
+  usleep 100000; n=$((n+1))
+done
+if ! mountpoint -q /usb; then
+  say 60 "!Wisp can't find its USB stick, so documents can't be saved.|Try another USB port and restart. Carrying on in 10 seconds."; echo "Can't find the USB stick."; sleep 10
+  mount -t tmpfs tmp /usb
+fi
+mkdir -p /usb/Documents /usb/system; echo "${d#/dev/}" > /run/stick
+say 85 "Opening your desktop"
+
+modprobe efivarfs 2>/dev/null; [ -d /sys/firmware/efi/efivars ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+# Keep the boot menu on the stick in step with this version.
+if [ -d /usb/boot/grub ]; then
+  put() { cmp -s "$1" "$2" || { mkdir -p "${2%/*}"; cp "$1" "$2.new" && sync && mv "$2.new" "$2"; }; }
+  for f in theme.txt bg.png sel_c.png grub.cfg; do put /etc/boot/$f /usb/boot/grub/$f; done
+  put /etc/boot/unicode.pf2 /usb/boot/grub/fonts/unicode.pf2
+  put /etc/boot/grub.cfg /usb/EFI/debian/grub.cfg
+  [ -f /usb/boot/grub/grubenv ] || { printf '# GRUB Environment Block\nwait=5\npick=wisp\ntrial=0\n' > /tmp/env; while [ "$(wc -c < /tmp/env)" -lt 1024 ]; do printf '#' >> /tmp/env; done; cp /tmp/env /usb/boot/grub/grubenv; }
+  sync
+fi
+
+# Network and extra drivers come from the driver pack, after the screen is up.
+pack=/usb/wisp/drivers.sfs; case "$opt" in *wisp.old*) [ -f /usb/wisp/old/drivers.sfs ] && pack=/usb/wisp/old/drivers.sfs;; esac
+(
+  if [ -f $pack ] && mount -t squashfs -o loop,ro $pack /drv; then
+    mount --bind /drv/modules /lib/modules; mount --bind /drv/firmware /lib/firmware; load
+  fi
+  /bin/network &
+  /bin/sticks &
+  # Some parts only appear once another driver has settled, so look again a few times.
+  for t in 2 4 8; do sleep $t; load; done
+) >/dev/null 2>&1 &
+
+first=1
+while :; do
+  [ -n "$splash" ] && { kill $splash 2>/dev/null; wait $splash 2>/dev/null; splash=; }
+  /bin/wisp 2>/tmp/wisp.log; r=$?
+  case $r in
+    10|11) sync; umount /media/* 2>/dev/null; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; sync
+           mount -o remount,ro /usb 2>/dev/null; umount /usb 2>/dev/null
+           [ $r = 10 ] && poweroff -f; reboot -f ;;
+    1) cat /tmp/wisp.log; echo "Starting a plain text prompt instead."; setsid cttyhack sh ;;
+  esac
+  cp /tmp/wisp.log /usb/system/last-crash.txt 2>/dev/null; sleep 1
+done

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Typing /getupdateWisp works too.
+exec wisp update "$@"

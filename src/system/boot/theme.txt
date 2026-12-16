@@ -1,0 +1,25 @@
+title-text: ""
+desktop-image: "bg.png"
+desktop-color: "#0b141b"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
++ label { left = 0 top = 18% width = 100% align = "center" color = "#e3ebee" text = "W I S P" }
++ label { left = 0 top = 18%+28 width = 100% align = "center" color = "#a0b1b9" text = "What would you like to start?" }
++ boot_menu {
+  left = 50%-230
+  top = 30%
+  width = 460
+  height = 280
+  item_color = "#d5e0e3"
+  selected_item_color = "#ffffff"
+  item_height = 40
+  item_padding = 18
+  item_spacing = 6
+  selected_item_pixmap_style = "sel_*.png"
+  scrollbar = false
+}
++ label { id = "__timeout__" left = 0 top = 30%+300 width = 100% align = "center" color = "#4fc3b8" text = "Starting the highlighted one in %d seconds" }
++ label { left = 0 top = 30%+328 width = 100% align = "center" color = "#6d818a" text = "Arrow keys to choose, Enter to start" }

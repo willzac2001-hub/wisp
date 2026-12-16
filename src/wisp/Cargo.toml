@@ -1,0 +1,29 @@
+[package]
+name = "wisp"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+html5ever = "0.40"
+ttf-parser = "0.25"
+ab_glyph_rasterizer = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider","rustls-webpki-roots","gzip","brotli","cookies"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring","std","tls12"] }
+resvg = { version = "0.51", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","ico"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+libc = "0.2"
+encoding_rs = "0.8"
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+[profile.dev]
+opt-level = 2
+debug = 1
+[profile.dev.package."*"]
+opt-level = 3

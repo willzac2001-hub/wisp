@@ -1,0 +1,22 @@
+#!/bin/sh
+# Looks after network cards: gets an address when a cable or Wi-Fi connects.
+[ -f /usb/system/wifi.conf ] || printf 'ctrl_interface=/run/wpa\nupdate_config=1\ncountry=GB\n' > /usb/system/wifi.conf
+rfkill unblock all 2>/dev/null
+while :; do
+  for p in /sys/class/net/*; do
+    i=${p##*/}
+    case $i in lo|sit*|ip6*|tun*|dummy*|hwsim*) continue;; esac
+    if [ ! -e "/run/card.$i" ]; then
+      : > "/run/card.$i"; ip link set "$i" up
+      if [ -e "$p/phy80211" ]; then wpa_supplicant -B -i "$i" -D nl80211 -c /usb/system/wifi.conf -C /run/wpa; fi
+    fi
+    now=$(cat "$p/carrier" 2>/dev/null); was=$(cat "/run/card.$i")
+    if [ "$now" != "$was" ]; then
+      echo "$now" > "/run/card.$i"; kill "$(cat "/run/dhcp.$i" 2>/dev/null)" 2>/dev/null
+      if [ "$now" = 1 ]; then udhcpc -i "$i" -s /bin/dhcp -p "/run/dhcp.$i" -b -S -t 8 -T 2 -A 5 -x hostname:wisp
+      else ip addr flush dev "$i"; fi
+    fi
+  done
+  for f in /run/card.*; do [ -e "/sys/class/net/${f#/run/card.}" ] || rm -f "$f"; done
+  sleep 2
+done

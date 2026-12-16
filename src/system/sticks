@@ -1,0 +1,16 @@
+#!/bin/sh
+# Shows other USB sticks under /media while they are plugged in.
+us=$(cat /run/stick)
+while :; do
+  for b in /sys/class/block/sd* /sys/class/block/mmcblk*; do
+    [ -e "$b" ] || continue; n=${b##*/}; [ "$n" = "$us" ] && continue
+    case "$us" in "$n"*) continue;; esac
+    [ -e "/run/st.$n" ] && continue; ls -d "$b/$n"* >/dev/null 2>&1 && continue     # whole disk with partitions
+    r=$(cat "$b/removable" "$b/../removable" 2>/dev/null | head -n1); [ "$r" = 1 ] || continue
+    i=$(blkid "/dev/$n"); t=$(echo "$i" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p'); case "$t" in vfat|exfat) ;; *) : > "/run/st.$n"; continue;; esac
+    l=$(echo "$i" | sed -n 's/.* LABEL="\([^"]*\)".*/\1/p' | tr -d '/'); m="/media/${l:-USB stick ($n)}"; mkdir -p "$m"
+    if mount -t $t -o rw,noatime,flush "/dev/$n" "$m" 2>/dev/null || mount -t $t -o rw,noatime "/dev/$n" "$m"; then echo "$m" > "/run/st.$n"; else rmdir "$m"; : > "/run/st.$n"; fi
+  done
+  for f in /run/st.*; do [ -e "$f" ] || continue; n=${f#/run/st.}; [ -e "/sys/class/block/$n" ] && continue; m=$(cat "$f"); [ -n "$m" ] && umount -l "$m" && rmdir "$m"; rm -f "$f"; done
+  sleep 2
+done

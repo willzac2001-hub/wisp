@@ -1,0 +1,100 @@
+//! Wisp: one small program that is the whole desktop. It draws straight to the screen memory the
+//! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
+mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
+use desktop::*; use gfx::*; use ui::*;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+
+pub struct Screen { pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32) }
+impl Screen {
+    pub fn open() -> Option<Screen> { unsafe {
+        let fd = libc::open(c"/dev/fb0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if fd < 0 { return None }
+        let mut v = [0u32; 40]; let mut f = [0u8; 80]; if libc::ioctl(fd, 0x4600 as _, v.as_mut_ptr()) < 0 || libc::ioctl(fd, 0x4602 as _, f.as_mut_ptr()) < 0 { return None }
+        let (w, h, bpp) = (v[0] as i32, v[1] as i32, v[6] as usize / 8); let rgb = (v[8], v[9], v[11], v[12], v[14], v[15]);
+        let len = u32::from_ne_bytes(f[24..28].try_into().unwrap()) as usize; let stride = u32::from_ne_bytes(f[48..52].try_into().unwrap()) as usize;
+        if bpp < 2 || w < 320 { return None } let mem = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0); if mem == libc::MAP_FAILED { return None }
+        Some(Screen { w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb })
+    } }
+    fn put(&self, x: i32, y: i32, px: &[u32]) { unsafe {
+        let d = self.mem.add(y as usize * self.stride + x as usize * self.bpp); let (ro, rl, go, gl, bo, bl) = self.rgb;
+        if self.bpp == 4 && ro == 16 { std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, d, px.len() * 4) }
+        else { for (i, p) in px.iter().enumerate() { let v = (p >> 16 & 255) >> (8 - rl.min(8)) << ro | (p >> 8 & 255) >> (8 - gl.min(8)) << go | (p & 255) >> (8 - bl.min(8)) << bo; std::ptr::copy_nonoverlapping(v.to_le_bytes().as_ptr(), d.add(i * self.bpp), self.bpp) } }
+    } }
+    /// Copy only the rows that changed, then put the mouse pointer on top.
+    pub fn show(&mut self, c: &Canvas) {
+        let w = self.w as usize; let dirty_cur = self.cur;
+        for y in 0..self.h as usize { let n = &c.px[y * w..(y + 1) * w]; let o = &self.shadow[y * w..(y + 1) * w]; if n != o {
+            let a = n.iter().zip(o).position(|(a, b)| a != b).unwrap(); let b = w - n.iter().rev().zip(o.iter().rev()).position(|(a, b)| a != b).unwrap(); self.put(a as i32, y as i32, &n[a..b]); self.shadow[y * w + a..y * w + b].copy_from_slice(&n[a..b]) } }
+        self.cur = dirty_cur;
+    }
+    fn pointer(&mut self, x: i32, y: i32, k: Cursor) {
+        let full = Rect::new(0, 0, self.w, self.h);
+        if let Some(r) = self.cur.take() { let r = r.inter(full); for yy in r.y..r.y + r.h { let o = (yy * self.w + r.x) as usize; self.put(r.x, yy, &self.shadow[o..o + r.w as usize]) } }
+        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { return }
+        // paint the pointer on a small copy of what's beneath
+        let mut t = Canvas::new(sz, sz); for yy in v.y..v.y + v.h { for xx in v.x..v.x + v.w { t.px[((yy - r.y) * sz + xx - r.x) as usize] = self.shadow[(yy * self.w + xx) as usize] } }
+        let z = sz as f32 / 22.0; let mut l = |a: f32, b: f32, c: f32, d: f32, th: f32, col: u32| t.line(a * z, b * z, c * z, d * z, th * z, col);
+        match k {
+            Cursor::Text => for (th, c) in [(3.6, 0xffffffff), (1.5, 0xff101010)] { l(8., 2., 8., 17., th, c); l(5., 2., 11., 2., th, c); l(5., 17., 11., 17., th, c) },
+            Cursor::Arrow => { for i in 0..12 { let q = i as f32; l(1.5, 1.5 + q, 1.5 + q * 0.75, 1.5 + q, 4.0, 0xffffffff) } l(6., 11., 9., 17.5, 5.0, 0xffffffff); for i in 0..24 { let q = i as f32 / 2.0; l(1.7, 2.0 + q, 1.7 + q * 0.68, 2.0 + q, 0.9, 0xff101010) } l(5., 10., 8.6, 17.0, 2.6, 0xff101010) }
+            Cursor::Hand => for (th, c) in [(5.0, 0xffffffff), (2.4, 0xff101010)] { l(8., 2.5, 8., 12., th, c); l(8., 9., 15., 10., th, c); l(15., 10., 14., 17., th, c); l(14., 17., 8., 17., th, c); l(8., 17., 4., 11., th, c) },
+        }
+        for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v);
+    }
+}
+fn auto_scale(h: i32) -> u32 { if h >= 2000 { 200 } else if h >= 1500 { 150 } else if h >= 1300 { 125 } else { 100 } }
+
+fn run() -> i32 {
+    settings::load(); clock::set_zone(settings::num("zone").unwrap_or(0) as usize);
+    if let Some(i) = settings::get("theme").and_then(|t| theme::find(&t)) { theme::choose(i) }
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|s| s.as_str()) {
+        Some("art") => { let t = &theme::THEMES[2]; let im = theme::wallpaper(1920, 1080, t); let b: Vec<u8> = im.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); let _ = image::save_buffer(format!("{}/bg.png", args[2]), &b, 1920, 1080, image::ColorType::Rgb8); let c = t.acc_soft; let _ = image::save_buffer(format!("{}/sel_c.png", args[2]), &[(c >> 16) as u8, (c >> 8) as u8, c as u8].repeat(64), 8, 8, image::ColorType::Rgb8); return 0 }
+        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
+        Some("bench") => return perf::cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
+        Some("themes") => { for t in &theme::THEMES { println!("{} {}", if t.name == theme::THEMES[theme::index()].name { "*" } else { " " }, t.name) } return 0 } _ => {} }
+    if args.get(1).map_or(false, |a| a == "--headless") { SCALE.store(settings::num("scale").unwrap_or(100) as u32, Relaxed); return headless(&args[2], &args[3]) }
+    let Some(mut scr) = Screen::open() else { eprintln!("Wisp: this PC's firmware gave us no usable screen."); return 1 };
+    SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
+    let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
+    // Stop the text console drawing over us.
+    unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, 1); } }
+    settings::apply_all(); ctl::listen();
+    let size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32);
+    let (mut redraw, mut tick, mut blink) = (true, Instant::now(), Instant::now());
+    loop {
+        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false }
+        if let Some(e) = d.exit { return if e == Exit::Off { 10 } else { 11 } }
+        let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
+        unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait); }
+        let before = (d.cx.mouse, d.cx.cursor); for e in inp.read(size) { redraw |= d.event(e, size) }
+        let mut b = [0u8; 256]; if unsafe { libc::read(pipe, b.as_mut_ptr() as _, 256) } > 0 { redraw |= d.event(Event::Tick, size) }
+        if tick.elapsed().as_millis() >= 1000 { tick = Instant::now(); inp.tick(); redraw |= d.tick() } if blink.elapsed().as_millis() >= 550 { blink = Instant::now(); redraw |= d.blink() }
+        if !redraw && before != (d.cx.mouse, d.cx.cursor) { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) }
+    }
+}
+/// Run without a screen from a script of clicks and keys, saving screenshots. Used for testing.
+fn headless(size: &str, script: &str) -> i32 {
+    ctl::listen(); let (w, h) = size.split_once('x').unwrap(); let (w, h) = (w.parse().unwrap(), h.parse().unwrap()); let mut c = Canvas::new(w, h); let mut d = Desktop::new(); let sz = (w, h);
+    for l in std::fs::read_to_string(script).unwrap().lines() {
+        let (cmd, a) = l.split_once(' ').unwrap_or((l, "")); let n: Vec<i32> = a.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        match cmd {
+            "type" => for ch in a.chars() { d.event(Event::Key(Key { code: if ch == ' ' { 57 } else { 200 }, ch: Some(ch), ctrl: false, shift: false, alt: false }), sz); },
+            "key" => { let mut k = Key { code: 200, ch: None, ctrl: false, shift: false, alt: false }; for p in a.split('+') { match p { "ctrl" => k.ctrl = true, "shift" => k.shift = true, "alt" => k.alt = true, "enter" => k.code = key::ENTER, "esc" => k.code = key::ESC, "back" => k.code = key::BACK, "del" => k.code = key::DEL, "tab" => k.code = key::TAB, "up" => k.code = key::UP, "down" => k.code = key::DOWN, "left" => k.code = key::LEFT, "right" => k.code = key::RIGHT, "home" => k.code = key::HOME, "end" => k.code = key::END, "pgdn" => k.code = key::PGDN, "pgup" => k.code = key::PGUP, "super" => k.code = 125, p => k.ch = p.chars().next() } } d.event(Event::Key(k), sz); }
+            "click" | "dclick" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); if cmd == "dclick" { d.draw(&mut c); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 2, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); } }
+            "move" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); }
+            "wheel" => { d.draw(&mut c); d.event(Event::Wheel { x: w / 2, y: h / 2, dy: n[0] }, sz); }
+            "wait" => { let t = Instant::now(); while (t.elapsed().as_millis() as i32) < n[0] { std::thread::sleep(Duration::from_millis(30)); if d.event(Event::Tick, sz) { d.draw(&mut c) } } }
+            "open" => { d.cx.cmds.push(Cmd::File(a.into())); d.run_cmds() } "web" => { d.cx.cmds.push(Cmd::Web(a.into())); d.run_cmds() }
+            "time" => { let t = Instant::now(); for _ in 0..20 { d.draw(&mut c) } println!("draw {:.2} ms", t.elapsed().as_secs_f64() * 50.0) }
+            "shot" => { d.cx.blink = true; d.draw(&mut c); let b: Vec<u8> = c.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); image::save_buffer(a, &b, w as u32, h as u32, image::ColorType::Rgb8).unwrap() }
+            _ => {}
+        }
+        d.draw(&mut c); if d.exit.is_some() { return 0 }
+    } 0
+}
+fn main() {
+    // A roomy stack: deeply nested web pages are laid out recursively. Only used pages cost memory.
+    let r = std::thread::Builder::new().stack_size(64 << 20).spawn(run).unwrap().join(); std::process::exit(r.unwrap_or(3))
+}
