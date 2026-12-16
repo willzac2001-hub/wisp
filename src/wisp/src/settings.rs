@@ -10,9 +10,12 @@ pub fn load() { if let Ok(t) = std::fs::read_to_string(file()) { *STORE.lock().u
 pub fn get(k: &str) -> Option<String> { STORE.lock().unwrap().get(k).cloned() }
 pub fn num(k: &str) -> Option<i64> { get(k)?.parse().ok() }
 static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn put(k: &str, v: &str) { STORE.lock().unwrap().insert(k.into(), v.into()); flush(true) }
+/// The desktop saves settings in the background, because a slow stick would hold everything up.
+pub static LATER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn put(k: &str, v: &str) { use std::sync::atomic::Ordering::Relaxed; STORE.lock().unwrap().insert(k.into(), v.into()); if LATER.load(Relaxed) { if !UNSAVED.swap(true, Relaxed) { std::thread::spawn(|| flush(false)); } } else { flush(true) } }
+static WRITING: Mutex<()> = Mutex::new(());
 /// Write the settings out. If the stick is unplugged they wait in memory until it's back.
-pub fn flush(force: bool) { use std::sync::atomic::Ordering::Relaxed; if !UNSAVED.swap(false, Relaxed) && !force { return } let t: String = STORE.lock().unwrap().iter().map(|(a, b)| format!("{a}={b}\n")).collect(); if crate::files::write_safe(&file(), t.as_bytes()).is_err() { UNSAVED.store(true, Relaxed) } }
+pub fn flush(force: bool) { use std::sync::atomic::Ordering::Relaxed; let _one = WRITING.lock(); if !UNSAVED.swap(false, Relaxed) && !force { return } let t: String = STORE.lock().unwrap().iter().map(|(a, b)| format!("{a}={b}\n")).collect(); if crate::files::write_safe(&file(), t.as_bytes()).is_err() { UNSAVED.store(true, Relaxed) } }
 
 // ------------------------------------------------------------ Wi-Fi, by talking to wpa_supplicant's control socket
 pub fn wifi_dev() -> Option<String> { std::fs::read_dir("/sys/class/net").ok()?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| std::path::Path::new(&format!("/run/wpa/{n}")).exists()) }
@@ -79,6 +82,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 5, title: "Load pictures", key: "web_pics", def: 1, vals: ONOFF, note: "Turning this off saves data and makes pages load faster." },
     Opt { page: 5, title: "Page size", key: "web_zoom", def: 100, vals: &[("90%", 90), ("100%", 100), ("110%", 110), ("125%", 125), ("150%", 150)], note: "Used for newly opened pages." },
     Opt { page: 5, title: "Always use the simple reading view", key: "web_simple", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 5, title: "Keep the full browser ready in memory", key: "full_ram", def: 1, vals: ONOFF, note: "It opens and runs much faster. Uses about 350 MB, on PCs with 6 GB or more. Takes effect after a restart." },
     Opt { page: 6, title: "Turn the screen black after", key: "blank", def: 10, vals: &[("Never", 0), ("2 min", 2), ("5 min", 5), ("10 min", 10), ("30 min", 30)], note: "Any key or movement brings it back." },
     Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2)], note: "" },
     Opt { page: 6, title: "Processor", key: "cpu_mode", def: 0, vals: &[("Balanced", 0), ("Fastest", 1), ("Save battery", 2)], note: "Does nothing on PCs that manage this themselves." },

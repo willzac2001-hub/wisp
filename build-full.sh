@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the optional full browser: build/full/full.sfs (Chromium and what it needs, from Debian) and full.txt.
 # Run ./fetch.sh first. Run as root, so that files in the pack belong to root.
-set -e; cd "$(dirname "$0")"; KP=$(ls -d dl/x/linux-image-*); KV=${KP#dl/x/linux-image-}; S=src/full
+set -e; cd "$(dirname "$0")"; REV=2 # raise this when the pack changes but Chromium does not, so Wisp offers the update
+ KP=$(ls -d dl/x/linux-image-*); KV=${KP#dl/x/linux-image-}; S=src/full
 mkdir -p build dl/full; R=$(mktemp -d build/fullroot.XXXXXX); chmod 755 $R; mkdir -p $R/usr/{bin,sbin,lib,lib64}; for d in bin sbin lib lib64; do ln -s usr/$d $R/$d; done
 python3 $S/parts.py dl/full $R; CV=$(cat dl/full/chromium.version)
 python3 $S/trim.py $R "$KP/usr/lib/modules/$KV" $KV; depmod -b $R $KV
@@ -15,5 +16,5 @@ chroot $R /sbin/ldconfig; chroot $R /usr/lib/x86_64-linux-gnu/glib-2.0/glib-comp
 chroot $R /bin/sh -c 'mkdir -p /etc/ssl/certs; cat /usr/share/ca-certificates/mozilla/*.crt > /etc/ssl/certs/ca-certificates.crt'; chroot $R /usr/bin/fc-cache -s >/dev/null 2>&1 || true
 M=$(chroot $R ldd /usr/lib/chromium/chromium /usr/bin/sway /usr/lib/systemd/systemd-udevd /usr/bin/setpriv /usr/sbin/seatd /usr/bin/amixer | grep "not found" || true); [ -z "$M" ] || { echo "Missing from the pack: $M"; exit 1; }
 mkdir -p build/full; mksquashfs $R build/full/full.sfs -noappend -all-root -comp zstd -Xcompression-level ${LEVEL:-19} -b 256K -quiet -no-progress -p "/usr/lib/chromium/chrome-sandbox m 4755 0 0"
-{ echo "wisp-full 1"; echo "version $CV"; echo "kernel $KV"; echo "file full.sfs $(stat -c%s build/full/full.sfs) $(sha256sum build/full/full.sfs | cut -d' ' -f1)"; } > build/full/full.txt
+{ echo "wisp-full 1"; echo "version $CV+$REV"; echo "kernel $KV"; echo "file full.sfs $(stat -c%s build/full/full.sfs) $(sha256sum build/full/full.sfs | cut -d' ' -f1)"; } > build/full/full.txt
 echo $R > build/full/root; cat build/full/full.txt

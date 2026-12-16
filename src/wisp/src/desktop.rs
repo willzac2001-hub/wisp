@@ -22,9 +22,6 @@ pub fn search_url(q: &str) -> String {
     let (b, k) = match settings::num("search") { Some(1) => ("https://www.mojeek.com/search?", "q"), Some(2) => ("https://en.wikipedia.org/w/index.php?", "search"), _ => ("https://lite.duckduckgo.com/lite/?", "q") };
     format!("{b}{}", url::form_urlencoded::Serializer::new(String::new()).append_pair(k, t).finish())
 }
-fn battery() -> Option<(u32, bool)> {
-    for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() { let r = |n: &str| std::fs::read_to_string(e.path().join(n)).unwrap_or_default().trim().to_string(); if r("type") == "Battery" && r("scope") != "Device" { if let Ok(c) = r("capacity").parse() { return Some((c, r("status") != "Discharging")) } } } None
-}
 impl Desktop {
     pub fn new() -> Desktop {
         let mut d = Desktop { wins: vec![], active: None, hits: Hits::default(), search: Field::default(), recent: vec![], power: false, toast: None, cx: Cx { clip: String::new(), rich: None, cmds: vec![], mouse: (0, 0), cursor: Cursor::Arrow, blink: true }, exit: None, full: None, asked: false, minute: String::new(), online: false, batt: None, btick: 0, idle: 0, drag_app: false, wall: None, meter: false, up: Default::default(), told: false, last: Instant::now(), dark: false, ok: false, away: false, warned: false, others: boot::others(), apps: vec![] };
@@ -78,7 +75,7 @@ impl Desktop {
     /// Called about once a second. True if something visible changed.
     pub fn tick(&mut self) -> bool {
         let mut ch = false; let m = crate::clock::hm(); if m != self.minute { self.minute = m; ch = true }
-        self.btick += 1; if self.btick % 3 == 1 { let o = settings::online(); if o != self.online { self.online = o; ch = true } } if self.btick % 20 == 1 { let b = battery(); ch |= b != self.batt; self.batt = b }
+        self.btick += 1; if self.btick % 3 == 1 { let o = settings::online(); if o != self.online { self.online = o; ch = true } } if self.btick == 15 { crate::ram::warm() } { let b = crate::power::battery(); ch |= b != self.batt; self.batt = b }
         if self.toast.as_ref().map_or(false, |t| t.1.elapsed() > Duration::from_secs(5)) { self.toast = None; ch = true }
         let a = files::away(); if a != self.away { self.away = a; self.warned = false; ch = true; if a { self.say("The Wisp stick was unplugged. You can carry on, but plug it back in to save.".into()) } else { settings::flush(false); self.refresh_home(); self.say("The Wisp stick is back. Saving works again.".into()) } }
         for i in (0..self.wins.len()).rev() { self.guard(i, |w, cx| w.background(cx)); }
@@ -95,7 +92,7 @@ impl Desktop {
     pub fn event(&mut self, e: Event, size: (i32, i32)) -> bool {
         let area = self.area(size); let raw = self.active.map_or(false, |i| self.wins[i].raw_keys());
         if !matches!(e, Event::Tick) { self.last = Instant::now(); if std::mem::take(&mut self.dark) { return true } }
-        let mut told = false; for m in ctl::take() { told = true; let (w, r) = m.split_once(' ').unwrap_or((&m, "")); match w { "full" => self.cx.cmds.push(Cmd::Full(r.into())), "reload" => settings::load(), "open" => self.cx.cmds.push(Cmd::File(r.into())), "web" => self.cx.cmds.push(Cmd::Web(search_url(r))), "app" => if let Some(c) = apps::launch(std::path::Path::new(r)) { self.cx.cmds.push(c) }, "theme" => if let Some(i) = col::find(r) { self.cx.cmds.push(Cmd::Theme(i)) }, "settings" => self.cx.cmds.push(Cmd::SetPage(0)), "update" => self.cx.cmds.push(Cmd::SetPage(9)), "monitor" => self.cx.cmds.push(Cmd::Perf(0)), "reboot" => self.cx.cmds.push(Cmd::Reboot), "poweroff" => self.cx.cmds.push(Cmd::PowerOff), "new" => self.cx.cmds.push(Cmd::NewDoc), _ => {} } }
+        let mut told = false; for m in ctl::take() { told = true; let (w, r) = m.split_once(' ').unwrap_or((&m, "")); match w { "full" => self.cx.cmds.push(Cmd::Full(r.into())), "reload" => { settings::load(); crate::ram::drop_pack(crate::full::version().is_none()); crate::ram::warm() } "open" => self.cx.cmds.push(Cmd::File(r.into())), "web" => self.cx.cmds.push(Cmd::Web(search_url(r))), "app" => if let Some(c) = apps::launch(std::path::Path::new(r)) { self.cx.cmds.push(c) }, "theme" => if let Some(i) = col::find(r) { self.cx.cmds.push(Cmd::Theme(i)) }, "settings" => self.cx.cmds.push(Cmd::SetPage(0)), "update" => self.cx.cmds.push(Cmd::SetPage(9)), "monitor" => self.cx.cmds.push(Cmd::Perf(0)), "reboot" => self.cx.cmds.push(Cmd::Reboot), "poweroff" => self.cx.cmds.push(Cmd::PowerOff), "new" => self.cx.cmds.push(Cmd::NewDoc), _ => {} } }
         if let Event::Down { .. } | Event::Key(_) = e { self.idle = 0; self.cx.blink = true }
         if let Event::Down { x, y, .. } | Event::Move { x, y, .. } | Event::Up { x, y } = e { self.cx.mouse = (x, y) }
         let r = match e {

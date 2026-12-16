@@ -19,8 +19,8 @@ fn check() -> Result<News, String> {
 /// Quiet daily look, only if it's installed: browsers need their security fixes.
 pub fn look() { if version().is_some() { std::thread::spawn(|| if let Ok(n) = check() { settings::put("full_new", &n.version); ui::wake() }); } }
 
-fn script(a: &[&str]) -> i32 { std::process::Command::new("/bin/full").args(a).status().ok().and_then(|s| s.code()).unwrap_or(1) }
-fn mounted() -> bool { std::fs::read_to_string("/proc/mounts").map_or(false, |m| m.lines().any(|l| l.split(' ').nth(1) == Some("/data"))) }
+pub fn script(a: &[&str]) -> i32 { std::process::Command::new("/bin/full").args(a).status().ok().and_then(|s| s.code()).unwrap_or(1) }
+pub fn mounted() -> bool { std::fs::read_to_string("/proc/mounts").map_or(false, |m| m.lines().any(|l| l.split(' ').nth(1) == Some("/data"))) }
 fn free(p: &Path) -> u64 { let mut s: libc::statvfs = unsafe { std::mem::zeroed() }; let c = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap(); if unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0 { s.f_bavail as u64 * s.f_frsize as u64 } else { 0 } }
 
 /// Turn the unused part of the Wisp stick into extra space. Only ever done to a stick that carries Wisp's own mark,
@@ -59,19 +59,24 @@ fn add(f: &std::fs::File, start: i64, len: i64, no: i32) -> std::io::Result<()> 
 
 fn install(say: &dyn Fn(String, f32)) -> Result<String, String> {
     say("Looking for the full browser…".into(), 0.0); let n = check()?; if n.kernel != kernel() { return Err(format!("it was made for a different version of Wisp. {}", if crate::update::check().map_or(false, |u| crate::update::newer(&u.version, crate::update::VERSION)) { "Update Wisp first, then try again" } else { "On GitHub, run “Publish full browser” again" })) }
-    say("Making room on the stick…".into(), 0.0); let roomy = match make_space() { Ok(()) => true, Err(e) if e == "small" => false, Err(e) => return Err(e) }; let dir: PathBuf = if roomy { "/data".into() } else { files::home().join("wisp") }; let p = dir.join("full.sfs");
+    say("Making room on the stick…".into(), 0.0); let _g = crate::ram::STICK.lock().unwrap_or_else(|e| e.into_inner()); let roomy = match make_space() { Ok(()) => true, Err(e) if e == "small" => false, Err(e) => return Err(e) }; let dir: PathBuf = if roomy { "/data".into() } else { files::home().join("wisp") }; let p = dir.join("full.sfs");
     if !roomy && version().is_some() { let _ = std::fs::remove_file(&p); } if free(&dir) < n.size + (8 << 20) { return Err(format!("there isn't enough room on the stick. It needs about {} MB", n.size >> 20)) }
     let t = dir.join("full.new"); let r = crate::update::fetch(&format!("{}/full.sfs", crate::update::base_for("full-browser")?), &t, n.size, &n.hash, &|have| say(format!("Downloading {:.0} of {:.0} MB", have as f64 / 1e6, n.size as f64 / 1e6), have as f32 / n.size as f32)); if let Err(e) = r { let _ = std::fs::remove_file(&t); return Err(e) }
     std::fs::rename(&t, &p).map_err(|e| e.to_string())?; unsafe { libc::sync() } settings::put("full_version", &n.version); settings::put("full_new", ""); Ok(format!("The full browser (Chromium {}) is ready", short(&n.version)))
 }
 /// Download or update it in the background; progress is in STATE.
-pub fn start() { { let mut s = STATE.lock().unwrap(); if s.busy { return } *s = State { busy: true, line: "Starting…".into(), done: 0.0 } } std::thread::spawn(|| { let r = install(&|l, d| { { let mut s = STATE.lock().unwrap(); s.line = l; s.done = d } ui::wake() }); if mounted() { script(&["leave"]); } *STATE.lock().unwrap() = State { busy: false, line: match r { Ok(t) => t + ".", Err(e) => format!("Couldn't get the full browser: {}.", e.trim_end_matches('.')) }, done: 0.0 }; ui::wake() }); }
+pub fn start() { { let mut s = STATE.lock().unwrap(); if s.busy { return } *s = State { busy: true, line: "Starting…".into(), done: 0.0 } } std::thread::spawn(|| { let r = install(&|l, d| { { let mut s = STATE.lock().unwrap(); s.line = l; s.done = d } ui::wake() }); { let _g = crate::ram::STICK.lock(); if mounted() { script(&["leave"]); } } if r.is_ok() { crate::ram::drop_pack(false); crate::ram::warm() } *STATE.lock().unwrap() = State { busy: false, line: match r { Ok(t) => t + ".", Err(e) => format!("Couldn't get the full browser: {}.", e.trim_end_matches('.')) }, done: 0.0 }; ui::wake() }); }
 /// Delete the browser, and with `all` the logins and history it kept.
-pub fn remove(all: bool) -> String { if STATE.lock().unwrap().busy { return "It's busy downloading".into() } let sp = script(&["space"]) == 0 && mounted(); if sp { let _ = std::fs::remove_file("/data/full.sfs"); if all { let _ = std::fs::remove_dir_all("/data/home"); } script(&["leave"]); } else if all { wipe() } let _ = std::fs::remove_file(files::home().join("wisp/full.sfs")); settings::put("full_version", ""); settings::put("full_new", ""); if all { "The full browser and everything it kept are deleted" } else { "The full browser is deleted. Its logins are still on the stick" }.into() }
+pub fn remove(all: bool) -> String { if STATE.lock().unwrap().busy { return "It's busy downloading".into() } crate::ram::drop_pack(all); let _g = crate::ram::STICK.lock(); let sp = script(&["space"]) == 0 && mounted(); if sp { let _ = std::fs::remove_file("/data/full.sfs"); if all { let _ = std::fs::remove_dir_all("/data/home"); } script(&["leave"]); } else if all { wipe() } let _ = std::fs::remove_file(files::home().join("wisp/full.sfs")); settings::put("full_version", ""); settings::put("full_new", ""); if all { "The full browser and everything it kept are deleted" } else { "The full browser is deleted. Its logins are still on the stick" }.into() }
 /// The child process that shows it. Wisp must have let go of the screen and keyboard.
 pub fn open(url: &str) -> std::io::Result<std::process::Child> {
     let z = crate::clock::ZONES.get(settings::num("zone").unwrap_or(0) as usize).map_or("Europe/London", |z| z.2); let url: String = if url.starts_with("http://") || url.starts_with("https://") { url.chars().filter(|c| !c.is_whitespace() && !"\"'`$\\*?[]".contains(*c)).collect() } else { String::new() };
-    std::process::Command::new("/bin/full").arg("run").env("WISP_FLAGS", url).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).spawn()
+    std::process::Command::new("/bin/full").arg("run").env("WISP_FLAGS", url).env("WISP_RAM", if crate::ram::ready() { "1" } else { "" }).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).spawn()
+}
+/// Show it and wait until it closes.
+pub fn session(url: &str) -> Option<String> {
+    let ram = crate::ram::ready(); crate::power::hold(true); if !ram && crate::ram::save().is_ok() { crate::ram::drop_pack(true) } if ram { crate::ram::opened() } let _g = if ram { None } else { Some(crate::ram::STICK.lock()) };
+    let m = match open(url).and_then(|mut k| k.wait()) { Ok(s) => problem(s.code().unwrap_or(9)), Err(e) => Some(format!("Couldn't start the full browser: {e}")) }; crate::power::hold(false); if ram { crate::ram::closed() } m
 }
 pub fn problem(code: i32) -> Option<String> { match code { 0 => None, 3 => Some("The full browser has no graphics driver for this PC yet. Save a hardware report (About page) so it can be added.".into()), 4 => Some("The full browser was made for another version of Wisp. Update it in Settings, Browser.".into()), 5 => Some("The full browser isn't installed, or the stick is unplugged.".into()), c => Some(format!("The full browser stopped unexpectedly ({c}). A hardware report will include what went wrong.")) } }
 pub fn cli(a: &[String]) -> i32 {

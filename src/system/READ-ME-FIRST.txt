@@ -25,6 +25,8 @@ FULL BROWSER (optional)
   Back to Wisp: close its window, or press Super+Q. If it seems stuck: Ctrl+Alt+Backspace.
   It uses the empty space at the end of this stick, which Windows will show as an unknown partition.
   If Windows offers to format it, say no. Logins are kept there unencrypted.
+  On PCs with 6 GB of memory or more it runs from memory, and saves logins to the stick every couple of minutes
+  and when you close it. Shut down from Wisp's menu rather than by holding the power button.
   Update it now and then, because browsers need security fixes.
 
 APPS

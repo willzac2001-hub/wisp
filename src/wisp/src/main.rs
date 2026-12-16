@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod ram; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -65,23 +65,24 @@ fn run() -> i32 {
     SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
     quiet_console();
-    settings::apply_all(); ctl::listen();
+    settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen();
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32);
-    let (mut redraw, mut tick, mut blink) = (true, Instant::now(), Instant::now());
+    let (mut redraw, mut tick, mut blink, mut typed) = (true, Instant::now(), Instant::now(), None::<Instant>);
     loop {
-        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false }
-        if let Some(e) = d.exit { return if e == Exit::Off { 10 } else { 11 } }
+        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) }
+        if let Some(e) = d.exit { if ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         if let Some(url) = d.full.take() {
             // Hand the whole screen and keyboard over, wait, and take them back.
-            let f = ui(18.0); let t = "Opening the full browser…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); drop(scr); drop(inp);
-            let m = match full::open(&url).and_then(|mut k| k.wait()) { Ok(s) => full::problem(s.code().unwrap_or(9)), Err(e) => Some(format!("Couldn't start the full browser: {e}")) }; quiet_console();
+            let mut say = |t: &str, p: f32| { let f = ui(18.0); c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); if p > 0.0 { let r = Rect::new(size.0 / 2 - s(130), size.1 / 2 + s(24), s(260), s(6)); c.round(r, s(3), theme::line()); c.round(Rect::new(r.x, r.y, (r.w as f32 * p) as i32, r.h), s(3), theme::acc()) } scr.show(&c) };
+            ram::warm(); while let Some((t, p)) = ram::waiting() { say(&t, p); std::thread::sleep(Duration::from_millis(60)) } say("Opening the full browser…", 0.0); drop(scr); drop(inp);
+            let m = full::session(&url); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
             if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); settings::apply_all(); d.back(m); redraw = true; tick = Instant::now(); continue
         }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
         unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait); }
-        let before = (d.cx.mouse, d.cx.cursor); for e in inp.read(size) { redraw |= d.event(e, size) }
+        let before = (d.cx.mouse, d.cx.cursor); let evs = input::merge(inp.read(size)); if evs.iter().any(|e| matches!(e, Event::Key(_) | Event::Down { .. } | Event::Wheel { .. })) { power::busy() } let t0 = Instant::now(); let key = evs.iter().any(|e| matches!(e, Event::Key(k) if k.ch.is_some())); for e in evs { redraw |= d.event(e, size) } if key { typed = Some(t0) }
         let mut b = [0u8; 256]; if unsafe { libc::read(pipe, b.as_mut_ptr() as _, 256) } > 0 { redraw |= d.event(Event::Tick, size) }
         if tick.elapsed().as_millis() >= 1000 { tick = Instant::now(); inp.tick(); redraw |= d.tick() } if blink.elapsed().as_millis() >= 550 { blink = Instant::now(); redraw |= d.blink() }
         if !redraw && before != (d.cx.mouse, d.cx.cursor) { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) }
@@ -89,11 +90,14 @@ fn run() -> i32 {
 }
 /// Run without a screen from a script of clicks and keys, saving screenshots. Used for testing.
 fn headless(size: &str, script: &str) -> i32 {
+    let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] }; let take_wake = || { let mut b = [0u8; 256]; unsafe { libc::read(pipe, b.as_mut_ptr() as _, 256) > 0 } };
     ctl::listen(); let (w, h) = size.split_once('x').unwrap(); let (w, h) = (w.parse().unwrap(), h.parse().unwrap()); let mut c = Canvas::new(w, h); let mut d = Desktop::new(); let sz = (w, h);
     for l in std::fs::read_to_string(script).unwrap().lines() {
         let (cmd, a) = l.split_once(' ').unwrap_or((l, "")); let n: Vec<i32> = a.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         match cmd {
             "type" => for ch in a.chars() { d.event(Event::Key(Key { code: if ch == ' ' { 57 } else { 200 }, ch: Some(ch), ctrl: false, shift: false, alt: false }), sz); },
+            // Types at a steady pace like a person, and reports how long each letter took to show.
+            "pace" => { let mut v: Vec<f64> = vec![]; let t0 = Instant::now(); for (i, ch) in a.chars().enumerate() { let due = t0 + Duration::from_millis(i as u64 * 110); while Instant::now() < due { std::thread::sleep(Duration::from_millis(3)); if take_wake() && d.event(Event::Tick, sz) { d.draw(&mut c) } } let k = Key { code: if ch == ' ' { 57 } else { 200 }, ch: Some(ch), ctrl: false, shift: false, alt: false }; d.event(Event::Key(k), sz); d.draw(&mut c); v.push((Instant::now() - due).as_secs_f64() * 1e3); d.event(Event::KeyUp(k.code), sz); } v.sort_by(f64::total_cmp); println!("typing: middle {:.0} ms, worst {:.0} ms, over 50 ms: {} of {}", v[v.len() / 2], v[v.len() - 1], v.iter().filter(|x| **x > 50.0).count(), v.len()) }
             "key" => { let mut k = Key { code: 200, ch: None, ctrl: false, shift: false, alt: false }; for p in a.split('+') { match p { "ctrl" => k.ctrl = true, "shift" => k.shift = true, "alt" => k.alt = true, "enter" => k.code = key::ENTER, "esc" => k.code = key::ESC, "back" => k.code = key::BACK, "del" => k.code = key::DEL, "tab" => k.code = key::TAB, "up" => k.code = key::UP, "down" => k.code = key::DOWN, "left" => k.code = key::LEFT, "right" => k.code = key::RIGHT, "home" => k.code = key::HOME, "end" => k.code = key::END, "pgdn" => k.code = key::PGDN, "pgup" => k.code = key::PGUP, "super" => k.code = 125, p => k.ch = p.chars().next() } } d.event(Event::Key(k), sz); d.event(Event::KeyUp(k.code), sz); }
             "click" | "dclick" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); if cmd == "dclick" { d.draw(&mut c); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 2, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); } }
             "move" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); }

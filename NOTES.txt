@@ -1,1 +1,1 @@
-Wisp's own browser is much faster on big sites such as GitHub. New and optional: a full browser (Chromium) for sites it can't manage, in Settings, Browser.
+Speed. The full browser now runs from memory and can use the graphics chip for video: after updating Wisp, press Update it in Settings, Browser. Typing comes first while pages load, and Wi-Fi and the processor stop napping while you work.

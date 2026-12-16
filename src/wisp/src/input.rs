@@ -19,6 +19,11 @@ fn abs(fd: i32, a: u32) -> (i32, i32, i32) { let mut v = [0i32; 6]; unsafe { lib
 pub static FOUND: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 fn opt(k: &str, d: i64) -> i64 { crate::settings::num(k).unwrap_or(d) }
 
+/// Several movements that arrived together count as one, so a busy page can't fall behind the pointer.
+pub fn merge(v: Vec<Event>) -> Vec<Event> {
+    let mut o: Vec<Event> = Vec::with_capacity(v.len());
+    for e in v { match (o.last_mut(), &e) { (Some(Event::Move { x, y, drag }), Event::Move { x: a, y: b, drag: d }) if *drag == *d => { *x = *a; *y = *b } (Some(Event::Wheel { x, y, dy }), Event::Wheel { x: a, y: b, dy: d }) if (*x, *y) == (*a, *b) => *dy += *d, _ => o.push(e) } } o
+}
 impl Drop for Input { fn drop(&mut self) { unsafe { for d in self.devs.values() { libc::close(d.fd); } libc::close(self.watch); } } }
 impl Input {
     pub fn new(w: i32, h: i32) -> Input {

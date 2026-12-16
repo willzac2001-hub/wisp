@@ -124,3 +124,10 @@ impl App for Perf {
             Event::Down { x, y, right: false, .. } => { match self.hits.at(x, y) { Some(Act::Tab(t)) => self.tab = t, Some(Act::Run) => self.start(), Some(Act::Open) => cx.cmds.push(Cmd::File(log_file())), None => {} } true } Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Key(k) => match k.code { key::TAB => { self.tab ^= 1; true } key::ENTER if self.tab == 1 => { self.start(); true } _ => false }, _ => false }
     }
 }
+
+// ------------------------------------------------------------ what people actually wait for, for the hardware report
+static WAITS: std::sync::Mutex<Vec<(&'static str, Vec<f32>)>> = std::sync::Mutex::new(vec![]);
+/// Note how long something took. Only times are kept, never addresses or what was typed.
+pub fn page(what: &'static str, t: std::time::Duration) { let mut w = WAITS.lock().unwrap(); let ms = t.as_secs_f32() * 1e3; let i = w.iter().position(|x| x.0 == what).unwrap_or_else(|| { w.push((what, vec![])); w.len() - 1 }); let v = &mut w[i].1; if v.len() >= 2000 { v.drain(..1000); } v.push(ms) }
+pub fn typed(t: std::time::Duration) { page("typing to screen", t) }
+pub fn waits() -> String { let w = WAITS.lock().unwrap(); if w.is_empty() { return "nothing yet\n".into() } let mut o = String::new(); for (n, v) in w.iter() { let mut s = v.clone(); s.sort_by(f32::total_cmp); let at = |p: f32| s[((s.len() - 1) as f32 * p) as usize]; o += &format!("{n:<18} {:>5} times, usually {:.0} ms, slow ones {:.0} ms, worst {:.0} ms\n", s.len(), at(0.5), at(0.9), at(1.0)) } o }

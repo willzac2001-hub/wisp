@@ -10,6 +10,17 @@ fn submit(front: bool, j: Job) {
     let p = POOL.get_or_init(|| { let p = Arc::new(Pool { q: Mutex::new(VecDeque::new()), cv: Condvar::new() }); for _ in 0..12 { let p = p.clone(); let _ = std::thread::Builder::new().stack_size(4 << 20).spawn(move || loop { let j = { let mut q = p.q.lock().unwrap(); loop { if let Some(j) = q.pop_front() { break j } q = p.cv.wait(q).unwrap() } }; let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(j)); }); } p });
     { let mut q = p.q.lock().unwrap(); if front { q.push_front(j) } else { q.push_back(j) } } p.cv.notify_one();
 }
+/// Remembers where websites are for five minutes. Asking the router again for each connection is slow on some networks.
+#[derive(Debug, Default)] struct Book(ureq::unversioned::resolver::DefaultResolver);
+static SEEN: Mutex<Option<HashMap<String, (std::time::Instant, Vec<std::net::SocketAddr>)>>> = Mutex::new(None);
+impl ureq::unversioned::resolver::Resolver for Book {
+    fn resolve(&self, u: &ureq::http::Uri, c: &ureq::config::Config, t: ureq::unversioned::transport::NextTimeout) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let k = format!("{:?} {}", u.scheme_str(), u.authority().map_or("", |a| a.as_str())); if let Some((w, v)) = SEEN.lock().unwrap().get_or_insert_default().get(&k) { if w.elapsed().as_secs() < 300 { let mut o = self.empty(); for a in v { o.push(*a) } return Ok(o) } }
+        let t0 = std::time::Instant::now(); let r = self.0.resolve(u, c, t)?; crate::perf::page("finding sites", t0.elapsed()); SEEN.lock().unwrap().get_or_insert_default().insert(k, (std::time::Instant::now(), r.iter().copied().collect())); Ok(r)
+    }
+}
+/// Forget addresses, for example after moving to another network.
+pub fn forget() { *SEEN.lock().unwrap() = None }
 fn agent() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| {
@@ -19,7 +30,7 @@ fn agent() -> &'static ureq::Agent {
         if let Some(f) = crate::settings::get("extra_ca") { if let Ok(b) = std::fs::read(if f.starts_with('/') { f.clone().into() } else { crate::files::home().join(f) }) { let mut v: Vec<ureq::tls::Certificate<'static>> = vec![]; for i in ureq::tls::parse_pem(&b).flatten() { if let ureq::tls::PemItem::Certificate(c) = i { v.push(c) } } tls = tls.root_certs(ureq::tls::RootCerts::from(v)) } }
         let mut c = ureq::Agent::config_builder().tls_config(tls.build()).http_status_as_error(false).max_redirects(10).max_idle_connections(48).max_idle_connections_per_host(12).timeout_connect(Some(Duration::from_secs(12))).timeout_global(Some(Duration::from_secs(60))).user_agent(super::js::AGENT).accept_encoding("gzip, br");
         if let Some(p) = crate::settings::get("proxy") { c = c.proxy(ureq::Proxy::new(&p).ok()) }
-        c.build().new_agent()
+        ureq::Agent::with_parts(c.build(), ureq::unversioned::transport::DefaultConnector::new(), Book::default())
     })
 }
 /// For large downloads: no short time limit.
@@ -40,10 +51,10 @@ pub fn get(url: &str, post: Option<&str>, referer: Option<&str>, accept: &str, l
     if url.starts_with("file:") { let p = url::Url::parse(url).ok().and_then(|u| u.to_file_path().ok()).ok_or("bad address")?; let body = std::fs::read(&p).map_err(|e| format!("Couldn't open that file: {e}"))?; let mime = match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() { "html" | "htm" => "text/html", "css" => "text/css", "js" | "mjs" => "text/javascript", "svg" => "image/svg+xml", "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" => "image/x", _ => "text/plain" }; return Ok(Resp { url: url.into(), status: 200, mime: mime.into(), charset: None, name: None, body }) }
     if !url.starts_with("http") { return Err("Wisp can't open that kind of link.".into()) }
     let a = agent(); macro_rules! hdr { ($r:expr) => {{ let mut r = $r.header("Accept", accept).header("Accept-Language", "en-GB,en;q=0.9"); if let Some(f) = referer.and_then(|f| url::Url::parse(f).ok()).filter(|f| f.scheme().starts_with("http")) { r = r.header("Referer", format!("{}/", f.origin().ascii_serialization())) } r }} }
-    let r = match post { Some(b) => hdr!(a.post(url)).header("Content-Type", "application/x-www-form-urlencoded").send(b), None => hdr!(a.get(url)).call() };
-    let mut r = r.map_err(explain)?; use ureq::ResponseExt;
+    let t0 = std::time::Instant::now(); let r = match post { Some(b) => hdr!(a.post(url)).header("Content-Type", "application/x-www-form-urlencoded").send(b), None => hdr!(a.get(url)).call() };
+    let mut r = r.map_err(|e| { forget(); explain(e) })?; crate::perf::page("first answer", t0.elapsed()); use ureq::ResponseExt;
     let fin = r.get_uri().to_string(); let h = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).map(|s| s.to_string()); let ct = h("content-type").unwrap_or_default(); let name = h("content-disposition").filter(|c| c.contains("attachment") || c.contains("filename")).map(|c| c.split("filename=").nth(1).map(|f| f.trim_matches(|c| c == '"' || c == ';' || c == ' ').split('"').next().unwrap_or("").to_string()).unwrap_or_default());
-    let status = r.status().as_u16(); let body = r.body_mut().with_config().limit(limit).read_to_vec().map_err(explain)?;
+    let status = r.status().as_u16(); let body = r.body_mut().with_config().limit(limit).read_to_vec().map_err(explain)?; crate::perf::page("whole file", t0.elapsed());
     Ok(Resp { url: fin, status, mime: ct.split(';').next().unwrap_or("").trim().to_lowercase(), charset: ct.split("charset=").nth(1).map(|c| c.trim_matches(|c| c == '"' || c == ' ' || c == ';').to_string()), name, body })
 }
 fn percent(s: &str) -> Vec<u8> { let b = s.as_bytes(); let mut o = vec![]; let mut i = 0; while i < b.len() { if b[i] == b'%' && i + 2 < b.len() { if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) { o.push(v); i += 3; continue } } o.push(b[i]); i += 1 } o }
@@ -92,7 +103,7 @@ fn ask(a: Ask) -> Result<Xr, String> {
     if !a.url.starts_with("http") { return Err("only web addresses can be fetched".into()) } if tracker(&a.url) { return Err("blocked".into()) }
     if a.page.starts_with("https:") && a.url.starts_with("http:") { return Err("a secure page can't fetch from an insecure address".into()) }
     let me = origin(&a.page); let same = origin(&a.url) == me; static OTHER: OnceLock<ureq::Agent> = OnceLock::new();
-    let ag = if same { agent().clone() } else { let o = OTHER.get_or_init(|| agent().config().clone().new_agent()); o.cookie_jar_lock().clear(); o.clone() };
+    let ag = if same { agent().clone() } else { let o = OTHER.get_or_init(|| ureq::Agent::with_parts(agent().config().clone(), ureq::unversioned::transport::DefaultConnector::new(), Book::default())); o.cookie_jar_lock().clear(); o.clone() };
     let hs: Vec<(String, String)> = a.headers.into_iter().map(|(k, v)| (k.to_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "cookie" | "cookie2" | "host" | "origin" | "referer" | "user-agent" | "content-length" | "connection" | "transfer-encoding" | "upgrade" | "te" | "trailer" | "keep-alive" | "expect" | "date" | "via" | "accept-encoding" | "access-control-request-method" | "access-control-request-headers") && !k.starts_with("sec-") && !k.starts_with("proxy-")).collect();
     let grants = |h: &ureq::http::HeaderMap| h.get("access-control-allow-origin").and_then(|v| v.to_str().ok()).map_or(false, |v| v == "*" || v == me);
     if !same {

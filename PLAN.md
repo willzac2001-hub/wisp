@@ -1,0 +1,34 @@
+# What's next for Wisp
+
+Agreed with Will on 16 December 2026. Tick things off here as they ship.
+
+## 1. Speed (0.6.0)
+- [x] Chromium runs from memory; logins and history are kept in memory and copied to the stick in the background
+- [x] Video decoded by the graphics chip (Intel and AMD). Built, but waiting for a report from a real laptop
+- [x] Full processor speed and no Wi-Fi power saving while you're typing or loading
+- [x] Typing comes first in Wisp's own browser, even while a page loads
+- [x] Page and typing timings in the hardware report, so slowness can be traced
+
+## 2. System page and controls
+- [ ] Battery: charge, time left, health, power draw, plugged in or not
+- [ ] Live readings: every temperature, processor speed, memory, Wi-Fi signal, stick speed, fans where reported
+- [ ] Controls: quiet / balanced / fast, brightness, volume, Wi-Fi on and off, battery charge limit where the laptop has one
+
+## 3. Moving files
+- [ ] Send and receive over the same Wi-Fi: Wisp shows a QR code, the phone or PC opens a page, no app or account
+- [ ] Cloud drives (Google Drive, OneDrive). Until then, use their websites in Chromium
+- [ ] Possible: `send FILE` to a private GitHub repo, so reports reach Claude. Needs Will's yes first
+
+## 4. Chromium in an ordinary Wisp window
+- [ ] Wisp hosts other programs' windows (a Wayland compositor), with its own list of open windows
+- [ ] Draw through the graphics driver instead of the old framebuffer. On AMD the framebuffer may lag after Chromium has been open
+- [ ] Wisp remembers heavy sites and opens those in Chromium
+
+## 5. More apps (needs 4)
+- [ ] A small app list using packs like Chromium's
+- [ ] Flatpak only as an option for big, fast sticks
+
+## Test laptops
+- Acer Swift SF314-43: Ryzen 5 5500U, AMD graphics, mt7921e Wi-Fi, 15 GB
+- HP EliteBook 840 G8: i5-1145G7, Intel Xe graphics, AX201 Wi-Fi, Realtek ALC285 sound, 15 GB. Wi-Fi, graphics and sound drivers load
+- The stick (General UDisk, 29 GB) reads about 28 MB/s and writes about 2 MB/s

@@ -19,7 +19,7 @@ chmod 666 /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/p
 for d in /dev/dri/card*; do chgrp 44 $d; chmod 660 $d; done; for d in /dev/dri/renderD*; do [ -e $d ] && chgrp 106 $d && chmod 666 $d; done; chgrp 29 /dev/snd/* 2>/dev/null; chmod 660 /dev/snd/*[0-9cpr] 2>/dev/null
 fi
 # Sound: use the built-in speakers' card rather than a screen's, and make sure it isn't muted.
-c=$(awk '/^ *[0-9]+ \[/{n=$1; l=tolower($0); if(l !~ /hdmi|nvidia|loopback/ && f=="") {f=n}} END{print f}' /proc/asound/cards 2>/dev/null)
+c=
 for d in /proc/asound/card[0-9]*; do n=${d##*card}; ls $d 2>/dev/null | grep -q pcm0p && ! grep -qi 'hdmi' $d/pcm0p/info 2>/dev/null && { c=$n; break; }; done
 if [ -n "$c" ]; then
   echo $c > /run/wisp/card
@@ -32,6 +32,9 @@ desk() { # $1: extra settings
 setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 TZ="$TZ" XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock \
   WISP_LAYOUT="${WISP_LAYOUT:-gb}" WISP_NATURAL="${WISP_NATURAL:-disabled}" WISP_FLAGS="$WISP_FLAGS" $1 $WISP_ENV sh -c 'envsubst_() { sed "s/\${WISP_LAYOUT}/$WISP_LAYOUT/;s/\${WISP_NATURAL}/$WISP_NATURAL/" /etc/wisp/sway.conf; }; envsubst_ > /tmp/sway.conf; cd; exec sway -c /tmp/sway.conf' >>/run/wisp/log 2>&1
 }
+# Notes for the hardware report: how long the window took, and whether the graphics chip is doing the drawing and video.
+( up() { read -r u x < /proc/uptime; echo $((${u%.*} * 10 + 1${u#*.} / 10 - 10)); }; b=$(up); for i in $(seq 150); do swaymsg -s "$(ls /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)" -t get_tree 2>/dev/null | grep -q '"app_id": "[Cc]hrom' && break; sleep .4; done; t=$(($(up) - b)); echo "window after $((t / 10)).$((t % 10)) s" >> /run/wisp/log
+  for n in 20 120; do sleep $n; g=$(pgrep -f 'type=gpu-process' | head -n1); [ -n "$g" ] || continue; echo "gpu: $(tr '\0' ' ' < /proc/$g/cmdline | grep -oE -e '--use-[a-z-]+=[^ ]+' | tr '\n' ' ') files $(ls -l /proc/$g/fd 2>/dev/null | grep -c /dev/dri) parts $(grep -oE 'libgallium|libva\.|iHD_drv|i965_drv|radeonsi_drv|libvk_swiftshader' /proc/$g/maps | sort -u | tr '\n' ' ') load $(cut -d' ' -f1-3 /proc/loadavg) $(grep MemAvailable /proc/meminfo | tr -s ' ')" >> /run/wisp/log; done ) &
 # Without a real graphics chip (or if its driver crashes early on), draw with the processor instead.
 ls /dev/dri/renderD* >/dev/null 2>&1 && soft= || soft=WLR_RENDERER=pixman; t0=$(cut -d. -f1 /proc/uptime)
 desk $soft
