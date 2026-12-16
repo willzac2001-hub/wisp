@@ -1,0 +1,20 @@
+# Moonlight (GPL-3.0), from its own source at a fixed version, with a small FFmpeg that only knows the video formats it uses.
+AT=de2467e433821664cdd2224aad8c89a625be1ad9   # v6.2.0
+W=$R/work; mkdir -p $W
+if [ ! -f $W/ffmpeg-ready ]; then
+  in_shop sh -ec 'cd /work; rm -rf ffmpeg-*; apt-get source -q ffmpeg >/dev/null; cd ffmpeg-*/; ./configure --prefix=/opt/ff --disable-everything --disable-programs --disable-doc --disable-avformat --disable-avfilter --disable-avdevice --disable-swresample --disable-network --disable-autodetect --disable-vulkan \
+    --enable-shared --disable-static --enable-pic --enable-libdrm --enable-vaapi --enable-libdav1d --enable-decoder=h264,hevc,av1,libdav1d --enable-parser=h264,hevc,av1 --enable-hwaccel=h264_vaapi,hevc_vaapi,av1_vaapi --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,extract_extradata >/dev/null; make -j$(nproc) >/dev/null 2>&1; make install >/dev/null' >&2; touch $W/ffmpeg-ready
+fi
+if [ "$(cat $W/moonlight-ready 2>/dev/null)" != $AT ]; then
+  rm -rf $W/moonlight; git init -q $W/moonlight; ( cd $W/moonlight; git remote add origin https://github.com/moonlight-stream/moonlight-qt; git fetch -q --depth 1 origin $AT; git checkout -q $AT; git submodule update -q --init --recursive --depth 1 moonlight-common-c qmdnsengine app/SDL_GameControllerDB h264bitstream 2>/dev/null || git submodule update -q --init --recursive --depth 1; for p in $S/*.patch; do [ ! -e $p ] || git apply $p; done )
+  in_shop sh -ec 'cd /work/moonlight; export PKG_CONFIG_PATH=/opt/ff/lib/pkgconfig; qmake6 moonlight-qt.pro CONFIG+=release CONFIG+=disable-x11 CONFIG+=disable-libvdpau CONFIG+=disable-libplacebo PREFIX=/usr; make -j$(nproc) release 2>&1 | grep -E "error|Error" || true; test -x app/moonlight' >&2; echo $AT > $W/moonlight-ready
+fi
+Q=/usr/lib/x86_64-linux-gnu/qt6; LIBS=/opt/ff/lib
+install -s $W/moonlight/app/moonlight $T/moonlight; cp $W/moonlight/LICENSE $T/LICENSE; cp $W/moonlight/app/SDL_GameControllerDB/gamecontrollerdb.txt $T/
+mkdir -p $T/plugins $T/qml/QtQuick/Controls $T/qml/QtQml
+for p in platforms/libqwayland-generic.so platforms/libqwayland-egl.so platforms/libqwayland.so platforms/libqoffscreen.so wayland-shell-integration/libxdg-shell.so wayland-graphics-integration-client/libqt-plugin-wayland-egl.so wayland-decoration-client imageformats/libqsvg.so iconengines/libqsvgicon.so tls/libqopensslbackend.so; do [ -e $R$Q/plugins/$p ] && mkdir -p $T/plugins/$(dirname $p) && cp -r $R$Q/plugins/$p $T/plugins/$(dirname $p)/; done
+for q in QtQml QtQuick/Window QtQuick/Templates QtQuick/Layouts QtQuick/Controls/Basic QtQuick/Controls/Material QtQuick/Controls/impl QtQuick/Shapes QtQuick/Effects; do [ -e $R$Q/qml/$q ] && mkdir -p $T/qml/$(dirname $q) && cp -r $R$Q/qml/$q $T/qml/$(dirname $q)/; done
+for q in QtQuick QtQuick/Controls; do find $R$Q/qml/$q -maxdepth 1 -type f -exec cp {} $T/qml/$q/ \;; done; find $T/qml -name '*.qmltypes' -delete
+gather /work/moonlight/app/moonlight $(cd $T; find plugins qml -name '*.so' | sed "s#^#$Q/#")
+strip --strip-unneeded $T/lib/*.so* 2>/dev/null || true
+mkdir -p $T/doc; for l in $T/lib/*; do b=$(basename $l); p=$(in_shop dpkg -S "*/$b" 2>/dev/null | head -n1 | cut -d: -f1); [ -n "$p" ] && cp -n $R/usr/share/doc/$p/copyright $T/doc/$p.txt 2>/dev/null || true; done; cp $W/ffmpeg-*/LICENSE.md $T/doc/ffmpeg.txt 2>/dev/null || true

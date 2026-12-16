@@ -30,8 +30,16 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Maybe: faster Super+Tab (sway takes about 0.5 s to let go of the screen, and draws for 1.5 s after). Will said “maybe”
 - Not doing: the four short pauses just after start-up. Will said no
 
-## Ideas, order not agreed yet (Will, 16 December, evening)
-- Moonlight: stream Will's gaming PC (Sunshine runs there) to any PC with Wisp. Full screen, so it doesn't need part 4. Needs graphics-chip video, controllers, low-delay sound
+## Apps and games (0.9.0)
+- [x] Moonlight as the first optional app (RTX 4060 gaming PC). Built from source, 32 MB. Tested against a real Sunshine with video decoded by the processor
+- [x] Solitaire, Mines, Snake and Tiles, built in
+- [ ] Check on real laptops: video decoded by the graphics chip in Moonlight, controllers, sound delay
+- [ ] Older classics as optional apps: Freedoom, and adventure games that are now free (ScummVM)
+- [ ] Try Will's own HTML5 games (Neon Orbit, Flora Defend)
+
+## Suggested order after that, order not agreed yet (Will, 16 December, evening)
+- Stremio: web.stremio.com in Chromium now; later an optional app that adds its streaming server (Stremio Service, GPL-2.0)
+- Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
 - Permanent use and older PCs: install to the PC's own drive, sleep on lid close, automatic weekly Chromium builds, PDFs, printing, Bluetooth, second screen
 - Security tools: Wi-Fi scanner, what's on my network, connection check, lock screen, encrypted folder, password generator. Nmap and similar as apps later. For networks Will owns or may test; nothing for breaking into Wi-Fi
 

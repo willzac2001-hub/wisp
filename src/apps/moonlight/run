@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts Moonlight inside the full browser's screen. A = where this app is mounted.
+A=$(dirname "$0"); export LD_LIBRARY_PATH=$A/lib QT_PLUGIN_PATH=$A/plugins QML_IMPORT_PATH=$A/qml QML2_IMPORT_PATH=$A/qml QT_QPA_PLATFORM=wayland SDL_VIDEODRIVER=wayland SDL_AUDIODRIVER=alsa SDL_GAMECONTROLLERCONFIG_FILE=$A/gamecontrollerdb.txt
+exec $A/moonlight "$@"

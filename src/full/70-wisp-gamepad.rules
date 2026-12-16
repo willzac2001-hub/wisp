@@ -1,0 +1,2 @@
+# Game controllers may be read (and shaken) by whoever is using the browser or a game.
+SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", GROUP="wisp", MODE="0660"

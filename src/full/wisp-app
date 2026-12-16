@@ -1,0 +1,5 @@
+#!/bin/sh
+# Opens an optional app, mounted at /run/app/NAME, on a page of its own next to Chromium's.
+A=/run/app/$1; echo 2 > /run/user/1000/on; swaymsg -q workspace number 2; [ -x "$A/run" ] || { wisp-done; exit; }
+pgrep -u $(id -u) -f "^$A/" >/dev/null && exit
+"$A/run" 2>/tmp/app.log; echo "$1 ended $?" >> /tmp/app.log; wisp-done

@@ -24,7 +24,7 @@ impl Key { pub fn is(&self, c: char) -> bool { self.ctrl && !self.alt && self.ch
 pub enum Event { Key(Key), /** a key was let go (its Linux code) */ KeyUp(u16), Down { x: i32, y: i32, right: bool, clicks: u8, shift: bool }, Move { x: i32, y: i32, drag: bool }, Up { x: i32, y: i32 }, Wheel { x: i32, y: i32, dy: i32 }, Tick }
 
 pub type Rich = Vec<Vec<(char, crate::docx::Props)>>;
-pub enum Cmd { /** the Send files window, with a file to offer */ Share(Option<PathBuf>), /** the full browser, at an address */ Full(String), SetPage(usize), /** restart into the BIOS settings */ Firmware, Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), /** an HTML app, shown without the browser's buttons */ AppPage(PathBuf), Program(PathBuf), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
+pub enum Cmd { /** the Apps window */ Store, /** one of the built-in games */ Game(usize), /** the Send files window, with a file to offer */ Share(Option<PathBuf>), /** the full browser, at an address */ Full(String), SetPage(usize), /** restart into the BIOS settings */ Firmware, Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), /** an HTML app, shown without the browser's buttons */ AppPage(PathBuf), Program(PathBuf), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
 /// Wakes the main loop from a background thread.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 pub fn set_wake(fd: i32) { WAKE.store(fd, Relaxed) }
@@ -64,7 +64,7 @@ pub trait App {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock, Apps }
+pub enum Icon { Play, Snake, Cards, Bomb, Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock, Apps }
 pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
     let (x, y, w) = (r.x as f32, r.y as f32, r.w.min(r.h) as f32); let x = x + (r.w as f32 - w) / 2.0; let y = y + (r.h as f32 - w) / 2.0;
     let t = (w / 11.0).max(1.2);
@@ -73,6 +73,10 @@ pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
     use std::f32::consts::PI;
     match i {
         Icon::Doc => { l(0.2, 0.08, 0.2, 0.92); l(0.2, 0.92, 0.8, 0.92); l(0.8, 0.92, 0.8, 0.3); l(0.8, 0.3, 0.58, 0.08); l(0.58, 0.08, 0.2, 0.08); l(0.35, 0.45, 0.65, 0.45); l(0.35, 0.62, 0.65, 0.62) }
+        Icon::Play => { circ(&mut l, 0.5, 0.5, 0.42, 0.0, 2.0 * PI); l(0.4, 0.3, 0.4, 0.7); l(0.4, 0.7, 0.72, 0.5); l(0.72, 0.5, 0.4, 0.3) }
+        Icon::Snake => { l(0.1, 0.82, 0.55, 0.82); circ(&mut l, 0.55, 0.66, 0.16, -PI / 2.0, PI / 2.0); l(0.55, 0.5, 0.42, 0.5); circ(&mut l, 0.42, 0.34, 0.16, PI / 2.0, PI * 1.5); l(0.42, 0.18, 0.9, 0.18); l(0.76, 0.3, 0.9, 0.18) }
+        Icon::Cards => { l(0.1, 0.28, 0.52, 0.16); l(0.52, 0.16, 0.68, 0.76); l(0.68, 0.76, 0.26, 0.88); l(0.26, 0.88, 0.1, 0.28); l(0.6, 0.12, 0.9, 0.2); l(0.9, 0.2, 0.78, 0.72) }
+        Icon::Bomb => { circ(&mut l, 0.44, 0.6, 0.3, 0.0, 2.0 * PI); l(0.64, 0.38, 0.74, 0.26); l(0.74, 0.26, 0.84, 0.3); l(0.84, 0.1, 0.86, 0.16); l(0.94, 0.22, 0.98, 0.2) }
         Icon::Web => { circ(&mut l, 0.5, 0.5, 0.42, 0.0, 2.0 * PI); l(0.08, 0.5, 0.92, 0.5); for s in [-1.0f32, 1.0] { let n = 10; for i in 0..n { let a = -1.0 + 2.0 * i as f32 / n as f32; let b = a + 2.0 / n as f32; l(0.5 + s * 0.18 * (1.0 - a * a), 0.5 + a * 0.42, 0.5 + s * 0.18 * (1.0 - b * b), 0.5 + b * 0.42) } } }
         Icon::Folder => { l(0.08, 0.2, 0.4, 0.2); l(0.4, 0.2, 0.5, 0.32); l(0.5, 0.32, 0.92, 0.32); l(0.92, 0.32, 0.92, 0.82); l(0.92, 0.82, 0.08, 0.82); l(0.08, 0.82, 0.08, 0.2) }
         Icon::Gear => { circ(&mut l, 0.5, 0.5, 0.2, 0.0, 2.0 * PI); for i in 0..8 { let a = i as f32 * PI / 4.0; l(0.5 + 0.3 * a.cos(), 0.5 + 0.3 * a.sin(), 0.5 + 0.43 * a.cos(), 0.5 + 0.43 * a.sin()) } circ(&mut l, 0.5, 0.5, 0.31, 0.0, 2.0 * PI) }

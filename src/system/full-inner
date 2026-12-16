@@ -1,11 +1,12 @@
 #!/bin/sh
 # Second half of `full run`, inside a private view of the disks. The browser sees its own little Debian, its home
 # folder and your Documents. It can't see the rest of the stick.
-F=$1; D=$2; DOCS=$3
+F=$1; D=$2; DOCS=$3; APP=$4
 mount --make-rprivate / 2>/dev/null
 mount -t proc proc $F/proc; mount --rbind /sys $F/sys; mount --rbind /dev $F/dev
 for t in tmp run var/tmp var/lib var/cache var/log; do mount -t tmpfs -o mode=755,nosuid,nodev tmpfs $F/$t; done; chmod 1777 $F/tmp $F/var/tmp
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $F/dev/shm 2>/dev/null || { mkdir -p $F/dev/shm; mount -t tmpfs -o mode=1777 tmpfs $F/dev/shm; }
+[ -n "$APP" ] && { n=$(basename "$APP" .sfs); mkdir -p $F/run/app/$n; mount -t squashfs -o loop,ro,nosuid,nodev "$APP" $F/run/app/$n; }
 mkdir -p $F/run/host; mount --bind /etc $F/run/host; ln -s host/resolv.conf $F/run/resolv.conf; echo '127.0.0.1 localhost wisp' > $F/run/hosts; ln -s "../usr/share/zoneinfo/${TZ:-Europe/London}" $F/run/localtime
 mkdir -p $D/home/Documents; [ "$D" = /ram ] || chown -R 1000:1000 $D/home; chown 1000:1000 $D/home; chmod 700 $D/home; mount --bind $D/home $F/home/wisp
 [ -d "$DOCS" ] && mount --bind "$DOCS" $F/home/wisp/Documents

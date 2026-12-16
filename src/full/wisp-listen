@@ -1,6 +1,8 @@
 #!/bin/sh
 # Carries out what Wisp asks while the browser is open.
 [ -p $HOME/.wisp-in ] || exit; exec 3<>$HOME/.wisp-in
+page() { echo 1 > /run/user/1000/on; swaymsg -q workspace number 1; }
 while read -r what with <&3; do
-  case $what in open) /usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic "$with" >/dev/null 2>&1 & ;; volume) wisp-sound "$with%";; quit) wisp-leave;; esac
+  case $what in browser|open) page; if ! pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then WISP_FLAGS=$with wisp-chromium & elif [ $what = open ]; then /usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic "$with" >/dev/null 2>&1 & fi;;
+    app) wisp-app "$with" & ;; volume) wisp-sound "$with%";; quit) wisp-leave all;; esac
 done

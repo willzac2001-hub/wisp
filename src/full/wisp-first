@@ -1,0 +1,3 @@
+#!/bin/sh
+# What the screen opens with: an optional app if Wisp asked for one, otherwise Chromium.
+if [ -n "$WISP_APP" ]; then exec wisp-app "$WISP_APP"; fi; exec wisp-chromium

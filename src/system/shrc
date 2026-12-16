@@ -17,6 +17,7 @@ settings() { wisp ctl settings; }
 report() { wisp report; }
 pc() { wisp ctl pc; }
 bios() { wisp ctl bios; }
+games() { wisp ctl apps; }
 send()  { [ $# = 0 ] && { wisp ctl share; return; }; for f in "$@"; do [ -f "$f" ] && wisp ctl share "$(realpath "$f")" || echo "send: can't find a file called '$f'"; done; }
 clone() { wisp clone "$@"; }
 full() { wisp full "$@"; }
@@ -31,6 +32,7 @@ Wisp commands
   monitor        live performance graphs        settings       open Settings
   update         get the newest Wisp            update check   just look
   update back    return to the last version     report         save a hardware report
+  games          games and optional apps
   apps           list your apps                apps add FILE  add an app or web game
   full [ADDRESS] open the full browser         full install   add it (Chromium)
   reboot         restart safely                 exit           close the Terminal

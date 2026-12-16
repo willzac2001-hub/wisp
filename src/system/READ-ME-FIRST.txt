@@ -25,6 +25,12 @@ SEND FILES
   Wi-Fi, or Wisp can join the phone's hotspot. It stops when you close the window. Files aren't scrambled on the
   way, so on a Wi-Fi you don't trust, use the hotspot. In Terminal: send FILE
 
+APPS AND GAMES
+  Apps on the home screen has Solitaire, Mines, Snake and Tiles, and optional apps you can install and remove.
+  Moonlight plays games from a gaming PC that runs Sunshine (app.lizardbyte.dev). Both need to be on the same
+  network, and the gaming PC should use a cable. It asks you to type a PIN into Sunshine's page the first time.
+  Ctrl+Alt+Shift+Q leaves a game, Super+Tab flips back to Wisp. It needs the full browser's graphics drivers.
+
 FULL BROWSER (optional)
   Chromium, for sites Wisp's own browser can't manage. Settings, Browser, Install full browser.
   Open it from the home screen, or with the globe button in Wisp's browser to take the page along.

@@ -17,7 +17,7 @@ for f in glob.glob(f'{r}/usr/lib/chromium/locales/*.pak'):
 # drivers
 alld={os.path.relpath(f,ms):f for f in glob.glob(ms+'/kernel/**/*.ko*',recursive=True)}; name={os.path.basename(p).split('.ko')[0].replace('-','_'):p for p in alld}
 def info(f,k): return [x for x in subprocess.run(['modinfo','-F',k,f],capture_output=True,text=True).stdout.split('\n') if x]
-want={p for p in alld if re.match(r'kernel/(drivers/gpu/drm/(amd|i915|xe|radeon|nouveau|virtio|qxl|vmwgfx|tiny/(bochs|cirrus|simpledrm)|ast|mgag200|gma500)/?|drivers/gpu/drm/(bochs|simpledrm)|sound/(pci/(hda|ac97)|pci/snd-(intel8x0|hda)|hda|soc/(amd|sof|intel|codecs/snd-soc-(hdac|dmic|rt(5|7)|max98|es83|nau8|cs(35|42)|da7219|sof))|usb/snd-usb-audio|drivers/snd-(pcsp)|x86)|drivers/soundwire|drivers/platform/x86/(amd|intel/(int0002|vbtn|hid)|wmi)|drivers/video/backlight)',p)}
+want={p for p in alld if re.match(r'kernel/(drivers/gpu/drm/(amd|i915|xe|radeon|nouveau|virtio|qxl|vmwgfx|tiny/(bochs|cirrus|simpledrm)|ast|mgag200|gma500)/?|drivers/gpu/drm/(bochs|simpledrm)|sound/(pci/(hda|ac97)|pci/snd-(intel8x0|hda)|hda|soc/(amd|sof|intel|codecs/snd-soc-(hdac|dmic|rt(5|7)|max98|es83|nau8|cs(35|42)|da7219|sof))|usb/snd-usb-audio|drivers/snd-(pcsp)|x86)|drivers/soundwire|drivers/platform/x86/(amd|intel/(int0002|vbtn|hid)|wmi)|drivers/video/backlight|drivers/input/joystick/xpad|drivers/hid/hid-(playstation|sony|nintendo|steam|microsoft|logitech|logitech-hidpp|logitech-dj)\.)',p)}
 st=list(want)
 while st:
     for l in info(alld[st.pop()],'depends')+[]:

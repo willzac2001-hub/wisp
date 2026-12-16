@@ -1,3 +1,6 @@
 #!/bin/sh
-# Ask Chromium to close so it saves its tabs, then go back to Wisp.
-pkill -TERM -o -u $(id -u) -f '^/usr/lib/chromium/chromium ' ; for i in 1 2 3 4 5 6 7 8; do pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null || break; sleep .5; done; swaymsg exit
+# Super+Q closes what's showing; `all` closes everything. Chromium is asked first, so it saves its tabs.
+me=$(id -u); if [ "$1" != all ] && [ "$(cat /run/user/1000/on 2>/dev/null)" = 2 ]; then pkill -TERM -u $me -f '^/run/app/'; exit; fi
+pkill -TERM -o -u $me -f '^/usr/lib/chromium/chromium '; [ "$1" = all ] && pkill -TERM -u $me -f '^/run/app/'
+for i in 1 2 3 4 5 6 7 8; do pgrep -u $me -f '^/usr/lib/chromium/chromium ' >/dev/null || break; sleep .5; done
+[ "$1" = all ] && swaymsg exit || wisp-done

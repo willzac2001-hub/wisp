@@ -10,7 +10,7 @@ type Mark = (u64, u64); static SAVED: Mutex<Option<HashMap<PathBuf, Mark>>> = Mu
 static SAVING: Mutex<()> = Mutex::new(()); static OPEN: AtomicBool = AtomicBool::new(false);
 const PACK: &str = "/ram/full.sfs"; const HOME: &str = "/ram/home"; const KEPT: &str = "/data/home"; const LIST: &str = "/data/.wisp-commit";
 /// Things a browser rebuilds by itself, so they needn't wear out the stick.
-const SKIP: [&str; 22] = ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "GrShaderCache", "ShaderCache", "Service Worker", "component_crx_cache", "Crashpad", "BrowserMetrics", "optimization_guide_model_store", "Documents", "GPUPersistentCache", "extensions_crx_cache", "OnDeviceHeadSuggestModel", "WasmTtsEngine", "OptimizationHints", "segmentation_platform", "blob_storage", "Crash Reports"];
+const SKIP: [&str; 23] = [".cache", "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "GrShaderCache", "ShaderCache", "Service Worker", "component_crx_cache", "Crashpad", "BrowserMetrics", "optimization_guide_model_store", "Documents", "GPUPersistentCache", "extensions_crx_cache", "OnDeviceHeadSuggestModel", "WasmTtsEngine", "OptimizationHints", "segmentation_platform", "blob_storage", "Crash Reports"];
 
 /// Memory in megabytes: (all of it, free for use).
 fn memory() -> (u64, u64) { let t = std::fs::read_to_string("/proc/meminfo").unwrap_or_default(); let g = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|l| l.split_whitespace().next()).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) / 1024; (g("MemTotal:"), g("MemAvailable:")) }

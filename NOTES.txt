@@ -1,1 +1,1 @@
-Send files to and from your phone or another PC: press Send files on the home screen and scan the code. The full browser now has a bar with the time, battery, Wi-Fi and a way back to Wisp: press Update it in Settings, Browser to get it.
+Moonlight: play your gaming PC's games on any PC with Wisp. It's in the new Apps window on the home screen, with four small games: Solitaire, Mines, Snake and Tiles. Press Update it in Settings, Browser first: that adds game controllers. Also fixes Super+Tab not working after the full browser had been closed and opened again.

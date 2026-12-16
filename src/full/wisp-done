@@ -1,0 +1,4 @@
+#!/bin/sh
+# Something closed. Show what's still open, or go back to Wisp for good if nothing is.
+if pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then echo 1 > /run/user/1000/on; swaymsg -q workspace number 1
+elif pgrep -u $(id -u) -f '^/run/app/' >/dev/null; then echo 2 > /run/user/1000/on; swaymsg -q workspace number 2; else swaymsg exit; fi

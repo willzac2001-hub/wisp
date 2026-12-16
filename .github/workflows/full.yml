@@ -1,6 +1,6 @@
 # Builds the optional full browser (Chromium from Debian, with graphics and sound drivers) and publishes it.
 # Publish Wisp runs this by itself. Run it on its own now and then to get Chromium's newest security fixes.
-# It always replaces the files of one fixed release, "full-browser", which never counts as the latest Wisp.
+# It always replaces the files of two fixed releases, "full-browser" and "apps", which never count as the latest Wisp.
 name: Publish full browser
 on:
   workflow_dispatch:
@@ -34,3 +34,15 @@ jobs:
           gh release view full-browser >/dev/null 2>&1 || gh release create full-browser --target "$GITHUB_SHA" --prerelease --latest=false --title "Full browser for Wisp" --notes "Chromium for Wisp. Install it from Wisp: Settings, Browser. Nothing here needs downloading by hand."
           gh release upload full-browser --clobber build/full/full.sfs
           gh release upload full-browser --clobber build/full/full.txt
+      # The optional apps borrow the full browser's libraries, so they're built against the same ones.
+      - name: Build the apps
+        run: |
+          sudo apt-get install -y debootstrap debian-archive-keyring git
+          sudo ./build-apps.sh
+      - name: Publish the apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view apps >/dev/null 2>&1 || gh release create apps --target "$GITHUB_SHA" --prerelease --latest=false --title "Apps for Wisp" --notes "Optional apps. Install them from Wisp: Apps, on the home screen. Nothing here needs downloading by hand. Each app's licence is inside it, and src/apps says exactly which source it was built from."
+          gh release upload apps --clobber build/apps/*.sfs
+          gh release upload apps --clobber build/apps/apps.txt

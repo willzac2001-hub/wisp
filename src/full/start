@@ -7,7 +7,7 @@ say() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> /run/wisp/log; }
 # (WISP_ENV is only set by tests that use a pretend screen)
 if [ -z "$WISP_ENV" ]; then
 say udev; /usr/lib/systemd/systemd-udevd --daemon 2>>/run/wisp/log
-udevadm trigger --action=add --subsystem-match=pci --subsystem-match=platform --subsystem-match=hdaudio --subsystem-match=acpi --subsystem-match=soundwire 2>>/run/wisp/log
+udevadm trigger --action=add --subsystem-match=pci --subsystem-match=platform --subsystem-match=hdaudio --subsystem-match=acpi --subsystem-match=soundwire --subsystem-match=usb --subsystem-match=hid 2>>/run/wisp/log
 udevadm settle -t 15; udevadm trigger --action=add --subsystem-match=drm --subsystem-match=input --subsystem-match=sound --subsystem-match=backlight --subsystem-match=graphics; udevadm settle -t 8
 for i in $(seq 40); do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep .25; done
 ls /dev/dri/card* >/dev/null 2>&1 || { say "no graphics driver"; echo graphics > /run/wisp/failed; cat /run/wisp/log >&2; udevadm control --exit; exit 3; }
@@ -33,13 +33,13 @@ mkdir -p /home/wisp/.config; chown 1000:1000 /home/wisp/.config; [ -e /home/wisp
 say start
 desk() { # $1: extra settings
 setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 TZ="$TZ" XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock \
-  WISP_LAYOUT="${WISP_LAYOUT:-gb}" WISP_NATURAL="${WISP_NATURAL:-disabled}" WISP_BAR="${WISP_BAR:-dock}" WISP_BAR_BG="${WISP_BAR_BG:-17343a}" WISP_BAR_FG="${WISP_BAR_FG:-dfeceb}" WISP_BAR_HI="${WISP_BAR_HI:-2b4d54}" WISP_FLAGS="$WISP_FLAGS" $1 $WISP_ENV sh -c 'envsubst_() { sed "s/\${WISP_LAYOUT}/$WISP_LAYOUT/;s/\${WISP_NATURAL}/$WISP_NATURAL/;s/\${WISP_BAR}/$WISP_BAR/;s/\${WISP_BAR_BG}/$WISP_BAR_BG/;s/\${WISP_BAR_FG}/$WISP_BAR_FG/" /etc/wisp/sway.conf; }; envsubst_ > /tmp/sway.conf; cd; exec sway -c /tmp/sway.conf' >>/run/wisp/log 2>&1
+  WISP_LAYOUT="${WISP_LAYOUT:-gb}" WISP_NATURAL="${WISP_NATURAL:-disabled}" WISP_APP="$WISP_APP" WISP_BAR="${WISP_BAR:-dock}" WISP_BAR_BG="${WISP_BAR_BG:-17343a}" WISP_BAR_FG="${WISP_BAR_FG:-dfeceb}" WISP_BAR_HI="${WISP_BAR_HI:-2b4d54}" WISP_FLAGS="$WISP_FLAGS" $1 $WISP_ENV sh -c 'envsubst_() { sed "s/\${WISP_LAYOUT}/$WISP_LAYOUT/;s/\${WISP_NATURAL}/$WISP_NATURAL/;s/\${WISP_BAR}/$WISP_BAR/;s/\${WISP_BAR_BG}/$WISP_BAR_BG/;s/\${WISP_BAR_FG}/$WISP_BAR_FG/" /etc/wisp/sway.conf; }; envsubst_ > /tmp/sway.conf; cd; exec sway -c /tmp/sway.conf' >>/run/wisp/log 2>&1
 }
 # Notes for the hardware report: how long the window took, and whether the graphics chip is doing the drawing and video.
-( up() { read -r u x < /proc/uptime; echo $((${u%.*} * 10 + 1${u#*.} / 10 - 10)); }; b=$(up); for i in $(seq 150); do swaymsg -s "$(ls /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)" -t get_tree 2>/dev/null | grep -q '"app_id": "[Cc]hrom' && break; sleep .4; done; t=$(($(up) - b)); echo "window after $((t / 10)).$((t % 10)) s" >> /run/wisp/log
+( up() { read -r u x < /proc/uptime; echo $((${u%.*} * 10 + 1${u#*.} / 10 - 10)); }; b=$(up); for i in $(seq 150); do swaymsg -s "$(ls /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)" -t get_tree 2>/dev/null | grep -q '"app_id": "[A-Za-z]' && break; sleep .4; done; t=$(($(up) - b)); echo "window after $((t / 10)).$((t % 10)) s" >> /run/wisp/log
   for n in 20 120; do sleep $n; g=$(pgrep -f 'type=gpu-process' | head -n1); [ -n "$g" ] || continue; echo "gpu: $(tr '\0' ' ' < /proc/$g/cmdline | grep -oE -e '--use-[a-z-]+=[^ ]+' | tr '\n' ' ') files $(ls -l /proc/$g/fd 2>/dev/null | grep -c /dev/dri) parts $(grep -oE 'libgallium|libva\.|iHD_drv|i965_drv|radeonsi_drv|libvk_swiftshader' /proc/$g/maps | sort -u | tr '\n' ' ') load $(cut -d' ' -f1-3 /proc/loadavg) $(grep MemAvailable /proc/meminfo | tr -s ' ')" >> /run/wisp/log; done ) &
 # Without a real graphics chip (or if its driver crashes early on), draw with the processor instead.
 ls /dev/dri/renderD* >/dev/null 2>&1 && soft= || soft=WLR_RENDERER=pixman; t0=$(cut -d. -f1 /proc/uptime)
 desk $soft
 r=$?; if [ $r -gt 1 ] && [ -z "$soft" ] && [ $(($(cut -d. -f1 /proc/uptime) - t0)) -lt 60 ]; then say "ended $r, trying again without the graphics chip"; pkill -9 -u 1000; sleep 1; desk WLR_RENDERER=pixman; r=$?; fi
-say "ended $r"; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r
+say "ended $r"; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2 2>/dev/null; [ -f /tmp/app.log ] && { echo "== app"; tail -n 60 /tmp/app.log; } >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r
