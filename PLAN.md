@@ -16,6 +16,8 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 
 - [x] Restart into BIOS settings (power menu, This PC page, `bios`)
 - [x] Super+Tab flips between Wisp and Chromium with both open, until part 4
+- [x] Copy Wisp to another stick (0.7.1: Settings, Updates, or `clone`)
+- [x] Pointer stutter: input devices Wisp doesn't use were reopened every 3 seconds (0.7.1). Check “pointer to screen” and “busy, not looking” in the next report
 - [ ] Check on real laptops: flipping, coretemp, laptop fan plans, graphics-chip video
 
 ## 3. Moving files

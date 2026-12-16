@@ -1,1 +1,1 @@
-Super+Tab flips between Wisp and the full browser without closing it. New This PC page: battery, temperatures and controls (click the battery in the bar). Restart into BIOS settings from the power menu. Afterwards, press Update it in Settings, Browser.
+Smoother mouse pointer, and Wisp can copy itself to a faster or bigger stick: Settings, Updates. From 0.7: Super+Tab flips between Wisp and the full browser, and there's a This PC page. Press Update it in Settings, Browser too.

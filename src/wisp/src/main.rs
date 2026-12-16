@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod ram; mod system; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -31,10 +31,12 @@ impl Screen {
             let a = n.iter().zip(o).position(|(a, b)| a != b).unwrap(); let b = w - n.iter().rev().zip(o.iter().rev()).position(|(a, b)| a != b).unwrap(); self.put(a as i32, y as i32, &n[a..b]); self.shadow[y * w + a..y * w + b].copy_from_slice(&n[a..b]) } }
         self.cur = dirty_cur;
     }
+    /// Clean up where the pointer was, leaving alone what the new one covers. Done after drawing it, so it never blinks out.
+    fn tidy(&self, old: Option<Rect>, v: Rect) { let Some(r) = old.map(|r| r.inter(Rect::new(0, 0, self.w, self.h))) else { return }; let part = |x0: i32, x1: i32, yy: i32| if x1 > x0 { let o = (yy * self.w + x0) as usize; self.put(x0, yy, &self.shadow[o..o + (x1 - x0) as usize]) }; for yy in r.y..r.y + r.h { if v.h > 0 && yy >= v.y && yy < v.y + v.h { part(r.x, (r.x + r.w).min(v.x), yy); part(r.x.max(v.x + v.w), r.x + r.w, yy) } else { part(r.x, r.x + r.w, yy) } } }
     fn pointer(&mut self, x: i32, y: i32, k: Cursor) {
         let full = Rect::new(0, 0, self.w, self.h);
-        if let Some(r) = self.cur.take() { let r = r.inter(full); for yy in r.y..r.y + r.h { let o = (yy * self.w + r.x) as usize; self.put(r.x, yy, &self.shadow[o..o + r.w as usize]) } }
-        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { return }
+        let old = self.cur.take();
+        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { self.tidy(old, Rect::new(0, 0, 0, 0)); return }
         // paint the pointer on a small copy of what's beneath
         let mut t = Canvas::new(sz, sz); for yy in v.y..v.y + v.h { for xx in v.x..v.x + v.w { t.px[((yy - r.y) * sz + xx - r.x) as usize] = self.shadow[(yy * self.w + xx) as usize] } }
         let z = sz as f32 / 22.0; let mut l = |a: f32, b: f32, c: f32, d: f32, th: f32, col: u32| t.line(a * z, b * z, c * z, d * z, th * z, col);
@@ -43,7 +45,7 @@ impl Screen {
             Cursor::Arrow => { for i in 0..12 { let q = i as f32; l(1.5, 1.5 + q, 1.5 + q * 0.75, 1.5 + q, 4.0, 0xffffffff) } l(6., 11., 9., 17.5, 5.0, 0xffffffff); for i in 0..24 { let q = i as f32 / 2.0; l(1.7, 2.0 + q, 1.7 + q * 0.68, 2.0 + q, 0.9, 0xff101010) } l(5., 10., 8.6, 17.0, 2.6, 0xff101010) }
             Cursor::Hand => for (th, c) in [(5.0, 0xffffffff), (2.4, 0xff101010)] { l(8., 2.5, 8., 12., th, c); l(8., 9., 15., 10., th, c); l(15., 10., 14., 17., th, c); l(14., 17., 8., 17., th, c); l(8., 17., 4., 11., th, c) },
         }
-        for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v);
+        for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v); self.tidy(old, v);
     }
 }
 impl Drop for Screen { fn drop(&mut self) { unsafe { libc::munmap(self.mem as _, self.len); libc::close(self.fd); } } }
@@ -60,7 +62,7 @@ fn run() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("art") => { let t = &theme::THEMES[2]; let im = theme::wallpaper(1920, 1080, t); let b: Vec<u8> = im.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); let _ = image::save_buffer(format!("{}/bg.png", args[2]), &b, 1920, 1080, image::ColorType::Rgb8); let c = t.acc_soft; let _ = image::save_buffer(format!("{}/sel_c.png", args[2]), &[(c >> 16) as u8, (c >> 8) as u8, c as u8].repeat(64), 8, 8, image::ColorType::Rgb8); return 0 }
-        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("full") => return full::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
+        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("full") => return full::cli(&args[2..]), Some("clone") => return clone::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
         Some("apps") => return apps::cli(&args[2..]), Some("bench") => return perf::cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
         Some("themes") => { for t in &theme::THEMES { println!("{} {}", if t.name == theme::THEMES[theme::index()].name { "*" } else { " " }, t.name) } return 0 } _ => {} }
     if args.get(1).map_or(false, |a| a == "--headless") { SCALE.store(settings::num("scale").unwrap_or(100) as u32, Relaxed); return headless(&args[2], &args[3]) }
@@ -70,9 +72,9 @@ fn run() -> i32 {
     quiet_console();
     settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen();
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
-    let (mut redraw, mut tick, mut blink, mut typed) = (true, Instant::now(), Instant::now(), None::<Instant>);
+    let (mut redraw, mut tick, mut blink, mut typed, mut moved) = (true, Instant::now(), Instant::now(), None::<Instant>, None::<Duration>);
     loop {
-        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) }
+        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
         if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         // The full browser closed while Wisp was showing.
         if let Some(r) = &open { match r.try_recv() { Ok(m) => { open = None; if let Some(m) = m { d.say(m) } redraw = true; continue } Err(std::sync::mpsc::TryRecvError::Disconnected) => open = None, _ => {} } }
@@ -92,10 +94,11 @@ fn run() -> i32 {
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
         unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait); }
-        let before = (d.cx.mouse, d.cx.cursor); let evs = input::merge(inp.read(size)); if evs.iter().any(|e| matches!(e, Event::Key(_) | Event::Down { .. } | Event::Wheel { .. })) { power::busy() } let t0 = Instant::now(); let key = evs.iter().any(|e| matches!(e, Event::Key(k) if k.ch.is_some())); for e in evs { redraw |= d.event(e, size) } if key { typed = Some(t0) }
+        let before = (d.cx.mouse, d.cx.cursor); let round = Instant::now(); let evs = input::merge(inp.read(size)); if evs.iter().any(|e| matches!(e, Event::Key(_) | Event::Down { .. } | Event::Wheel { .. })) { power::busy() } let t0 = Instant::now(); let key = evs.iter().any(|e| matches!(e, Event::Key(k) if k.ch.is_some())); for e in evs { redraw |= d.event(e, size) } if key { typed = Some(t0) }
         let mut b = [0u8; 256]; if unsafe { libc::read(pipe, b.as_mut_ptr() as _, 256) } > 0 { redraw |= d.event(Event::Tick, size) }
         if tick.elapsed().as_millis() >= 1000 { tick = Instant::now(); inp.tick(); redraw |= d.tick() } if blink.elapsed().as_millis() >= 550 { blink = Instant::now(); redraw |= d.blink() }
         if !redraw && before != (d.cx.mouse, d.cx.cursor) { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) }
+        if before.0 != d.cx.mouse { moved = inp.late() } let t = round.elapsed(); if t.as_millis() > 15 { perf::page("busy, not looking", t) }
     }
 }
 /// Run without a screen from a script of clicks and keys, saving screenshots. Used for testing.

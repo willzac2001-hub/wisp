@@ -18,7 +18,7 @@ while :; do
       else mount -t tmpfs -o ro,size=4k none /usb; fi
     fi
   fi
-  for b in /sys/class/block/sd* /sys/class/block/mmcblk*; do
+  [ -e /run/copying ] || for b in /sys/class/block/sd* /sys/class/block/mmcblk*; do
     [ -e "$b" ] || continue; n=${b##*/}; [ "$n" = "$us" ] && continue
     case "$us" in "$n"*) continue;; esac
     [ -e "/run/st.$n" ] && continue; ls -d "$b/$n"* >/dev/null 2>&1 && continue     # whole disk with partitions

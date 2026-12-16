@@ -8,7 +8,7 @@ struct Slot { on: bool, x: i32, y: i32, px: i32, py: i32, fresh: bool }
 #[derive(Default)]
 struct Dev { fd: i32, name: String, pad: bool, clickpad: bool, mt: bool, ax: (i32, i32), ay: (i32, i32), /** units per millimetre */ res: (f32, f32), x: i32, y: i32, last: Option<(i32, i32)>, fresh: bool, acc: f32, wheel_hi: bool,
     slots: [Slot; 10], cur: usize, tool: usize, n: usize, t0: f64, moved: f32, maxf: usize, quiet: f64, frac: f32, swipe: f32, swiped: bool, rdown: bool, typed_over: bool }
-pub struct Input { devs: HashMap<String, Dev>, watch: i32, seen: f64, pub pos: (f32, f32), shift: [bool; 2], ctrl: bool, alt: bool, altgr: bool, caps: bool, held: bool, last_click: (f64, i32, i32, u8), last_key: f64, rep: (i64, i64) }
+pub struct Input { devs: HashMap<String, Dev>, watch: i32, seen: f64, pub pos: (f32, f32), shift: [bool; 2], ctrl: bool, alt: bool, altgr: bool, caps: bool, held: bool, last_click: (f64, i32, i32, u8), last_key: f64, rep: (i64, i64), /** devices with nothing for us, such as a lid switch */ dull: std::collections::HashSet<String>, /** when the hardware reported the oldest movement in this batch */ first: Option<(i64, i64)> }
 fn now() -> f64 { unsafe { let mut t: libc::timespec = std::mem::zeroed(); libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t); t.tv_sec as f64 + t.tv_nsec as f64 / 1e9 } }
 fn ior(nr: u32, len: u32) -> u32 { 2 << 30 | len << 16 | (b'E' as u32) << 8 | nr }
 fn bits(fd: i32, nr: u32) -> [u8; 96] { let mut b = [0u8; 96]; unsafe { libc::ioctl(fd, ior(nr, 96) as _, b.as_mut_ptr()); } b }
@@ -32,16 +32,16 @@ impl Input {
     pub fn new(w: i32, h: i32) -> Input {
         let _ = std::fs::create_dir_all("/dev/input");
         let watch = unsafe { let f = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC); libc::inotify_add_watch(f, c"/dev/input".as_ptr(), libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE); f };
-        let mut i = Input { devs: HashMap::new(), watch, seen: 0.0, pos: (w as f32 / 2.0, h as f32 / 2.0), shift: [false; 2], ctrl: false, alt: false, altgr: false, caps: false, held: false, last_click: (0.0, 0, 0, 0), last_key: 0.0, rep: (0, 0) }; i.scan(); i
+        let mut i = Input { devs: HashMap::new(), watch, seen: 0.0, pos: (w as f32 / 2.0, h as f32 / 2.0), shift: [false; 2], ctrl: false, alt: false, altgr: false, caps: false, held: false, last_click: (0.0, 0, 0, 0), last_key: 0.0, rep: (0, 0), dull: Default::default(), first: None }; i.scan(); i
     }
     fn scan(&mut self) {
-        self.seen = now(); let Ok(r) = std::fs::read_dir("/dev/input") else { return };
-        for e in r.flatten() { let n = e.file_name().to_string_lossy().to_string(); if !n.starts_with("event") || self.devs.contains_key(&n) { continue }
+        self.seen = now(); let Ok(r) = std::fs::read_dir("/dev/input") else { return }; let all: Vec<String> = r.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("event")).collect(); self.dull.retain(|n| all.contains(n));
+        for n in all { if self.devs.contains_key(&n) || self.dull.contains(&n) { continue }
             let p = std::ffi::CString::new(format!("/dev/input/{n}")).unwrap(); let fd = unsafe { libc::open(p.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC) }; if fd < 0 { continue }
             let (ev, keys, rel, ab, props) = (bits(fd, 0x20), bits(fd, 0x21), bits(fd, 0x22), bits(fd, 0x23), bits(fd, 0x09)); let mt = has(&ab, 53) && has(&ab, 54) && has(&ab, 47); let pos = has(&ev, 3) && has(&ev, 1) && (has(&ab, 0) && has(&ab, 1) || mt);
             // a trackpad reports "tool finger" and isn't a screen you touch directly
             let pad = pos && has(&keys, 0x145) && !has(&props, 1);
-            if !has(&ev, 1) && !has(&ev, 2) { unsafe { libc::close(fd); } continue }
+            if !has(&ev, 1) && !has(&ev, 2) { unsafe { libc::close(fd); } self.dull.insert(n); continue } // remembered, because Linux can take tens of milliseconds over each close
             unsafe { libc::ioctl(fd, 0x40044590u32 as _, 1); } // take the device so keys don't also reach the text console
             let mut nm = [0u8; 128]; unsafe { libc::ioctl(fd, ior(0x06, 127) as _, nm.as_mut_ptr()); } let name = String::from_utf8_lossy(&nm).trim_end_matches('\0').trim().to_string();
             let (ax, ay) = if pos { if mt { (abs(fd, 53), abs(fd, 54)) } else { (abs(fd, 0), abs(fd, 1)) } } else { ((0, 0, 0), (0, 0, 0)) };
@@ -54,6 +54,8 @@ impl Input {
     }
     pub fn fds(&self) -> Vec<i32> { let mut v: Vec<i32> = self.devs.values().map(|d| d.fd).collect(); v.push(self.watch); v }
     /// Once a second: pick up devices whose arrival we missed, and apply changed repeat settings.
+    /// How long ago the oldest movement just read really happened.
+    pub fn late(&self) -> Option<std::time::Duration> { let f = self.first?; let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?; let us = n.as_micros() as i64 - f.0 * 1_000_000 - f.1; (0..2_000_000).contains(&us).then(|| std::time::Duration::from_micros(us as u64)) }
     pub fn tick(&mut self) {
         if now() - self.seen > 3.0 { self.scan() }
         let r = (opt("rep_delay", 400), opt("rep_rate", 30)); if r != self.rep { self.rep = r; let v = [r.0 as u32, (1000 / r.1.max(1)) as u32]; for d in self.devs.values() { unsafe { libc::ioctl(d.fd, 0x40084503u32 as _, v.as_ptr()); } } }
@@ -86,7 +88,7 @@ impl Input {
     }
     pub fn read(&mut self, size: (i32, i32)) -> Vec<Event> {
         let mut out = vec![]; let mut b = [0u8; 4096];
-        if unsafe { libc::read(self.watch, b.as_mut_ptr() as _, 4096) } > 0 { self.scan() }
+        if unsafe { libc::read(self.watch, b.as_mut_ptr() as _, 4096) } > 0 { self.dull.clear(); self.scan() } self.first = None;
         let names: Vec<String> = self.devs.keys().cloned().collect(); let left_handed = opt("lefty", 0) == 1; let notch = sf(66.0) * [0.5, 0.75, 1.0, 1.5, 2.2][(opt("scroll", 3) - 1).clamp(0, 4) as usize] * if opt("mouse_natural", 0) == 1 { -1.0 } else { 1.0 };
         for n in names {
             let Some(mut d) = self.devs.remove(&n) else { continue }; let mut gone = false; let mut rel = (0f32, 0f32);
@@ -94,7 +96,7 @@ impl Input {
                 let mut ev = [libc::input_event { time: libc::timeval { tv_sec: 0, tv_usec: 0 }, type_: 0, code: 0, value: 0 }; 64];
                 let r = unsafe { libc::read(d.fd, ev.as_mut_ptr() as _, std::mem::size_of_val(&ev)) };
                 if r <= 0 { if r < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENODEV) { gone = true } break }
-                for e in &ev[..r as usize / std::mem::size_of::<libc::input_event>()] { match (e.type_, e.code, e.value) {
+                for e in &ev[..r as usize / std::mem::size_of::<libc::input_event>()] { if self.first.is_none() && matches!(e.type_, 2 | 3) { self.first = Some((e.time.tv_sec as i64, e.time.tv_usec as i64)) } match (e.type_, e.code, e.value) {
                     (1, 0x110 | 0x111, v) => { if v != 0 { let corner = d.pad && d.clickpad && d.slots.iter().filter(|q| q.on).all(|q| q.y > d.ay.1 - (d.ay.1 - d.ay.0) / 5 && q.x > d.ax.0 + (d.ax.1 - d.ax.0) * 3 / 5) && d.slots.iter().any(|q| q.on); d.rdown = ((e.code == 0x111) != left_handed && !d.pad) || d.pad && (e.code == 0x111 || d.n == 2 || corner) } self.press(v != 0, d.rdown, &mut out) }
                     (1, 0x113, 1) | (1, 0x116, 1) => self.tap_key(key::LEFT, false, true, false, &mut out), (1, 0x114, 1) | (1, 0x115, 1) => self.tap_key(key::RIGHT, false, true, false, &mut out),
                     (1, c @ (0x145 | 0x14d | 0x14e | 0x14f | 0x148), v) => { let k = match c { 0x145 => 1, 0x14d => 2, 0x14e => 3, 0x14f => 4, _ => 5 }; if v != 0 { d.tool = k } else if d.tool == k { d.tool = 0 } }

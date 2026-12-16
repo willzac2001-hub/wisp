@@ -1,0 +1,69 @@
+//! Copies this Wisp, with everything on it, to another USB stick. The other stick is erased first, so it's only ever done
+//! to a USB drive that was picked by name, and never to a built-in drive or the stick Wisp is running from.
+use crate::{files, full, ram, ui}; use std::io::{Read, Seek, SeekFrom, Write}; use std::path::{Path, PathBuf}; use std::sync::Mutex;
+
+#[derive(Default, Clone)] pub struct State { pub busy: bool, pub line: String, pub done: f32 }
+pub static STATE: Mutex<State> = Mutex::new(State { busy: false, line: String::new(), done: 0.0 });
+#[derive(Clone, PartialEq)] pub struct Drive { pub dev: String, pub name: String, pub sectors: u64 }
+impl Drive { pub fn label(&self) -> String { format!("{}, {:.0} GB", self.name, self.sectors as f64 * 512.0 / 1e9) } }
+fn rd(p: impl AsRef<Path>) -> String { std::fs::read_to_string(p).unwrap_or_default().trim().to_string() }
+/// The whole drive that a partition such as sda1 is on.
+fn parent(part: &str) -> String { std::fs::canonicalize(format!("/sys/class/block/{part}")).ok().and_then(|p| p.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string())).unwrap_or_default() }
+/// USB drives that Wisp could be copied to.
+pub fn drives() -> Vec<Drive> {
+    let us = parent(&rd("/run/stick")); if us.is_empty() || files::away() { return vec![] }
+    let mut v: Vec<Drive> = std::fs::read_dir("/sys/block").into_iter().flatten().flatten().filter_map(|e| { let dev = e.file_name().to_string_lossy().to_string(); let real = std::fs::canonicalize(e.path()).ok()?; if !dev.starts_with("sd") || dev == us || !real.to_string_lossy().contains("/usb") || rd(e.path().join("ro")) == "1" { return None } let sectors: u64 = rd(e.path().join("size")).parse().ok()?; if sectors < 2_000_000 { return None }
+        let name = format!("{} {}", rd(e.path().join("device/vendor")), rd(e.path().join("device/model"))); Some(Drive { dev, name: name.split_whitespace().collect::<Vec<_>>().join(" "), sectors }) }).collect(); v.sort_by(|a, b| a.dev.cmp(&b.dev)); v
+}
+/// How to divide the new stick: the length of Wisp's own part, in sectors. A bigger stick gets more room for documents.
+fn share(sectors: u64) -> u32 { ((sectors / 4).clamp(1_046_528, 33_554_432) / 2048 * 2048) as u32 }
+/// The first sector for the new stick: the same start-up code, with new partitions.
+fn first(old: &[u8; 512], sectors: u64, two: bool) -> Result<([u8; 512], Option<(u32, u32)>), String> {
+    let mut b = *old; if b[510] != 0x55 || b[511] != 0xaa || u32::from_le_bytes(b[440..444].try_into().unwrap()) != 0x5749_5350 { return Err("this isn't a standard Wisp stick".into()) } b[446..510].fill(0); let len = share(sectors); if 2048 + len as u64 > sectors { return Err("that stick is too small".into()) }
+    b[446..454].copy_from_slice(&[0x80, 0xfe, 0xff, 0xff, 0x0c, 0xfe, 0xff, 0xff]); b[454..458].copy_from_slice(&2048u32.to_le_bytes()); b[458..462].copy_from_slice(&len.to_le_bytes()); let p = if two { full::plan(&b, sectors).ok() } else { None }; if let Some((s, l)) = p { full::entry(&mut b, s, l) } Ok((b, p))
+}
+fn walk(top: &Path, skip: &dyn Fn(&Path) -> bool) -> Vec<(PathBuf, u64, bool)> { let mut o = vec![]; let mut st = vec![top.to_path_buf()]; while let Some(d) = st.pop() { let mut l: Vec<_> = std::fs::read_dir(&d).into_iter().flatten().flatten().collect(); l.sort_by_key(|e| e.file_name()); for e in l { let p = e.path().strip_prefix(top).unwrap().to_path_buf(); let Ok(m) = e.metadata() else { continue }; if skip(&p) { continue } if m.is_dir() { o.push((p, 0, true)); st.push(e.path()) } else if m.is_file() { o.push((p, m.len(), false)) } } } o.sort_by(|a, b| a.0.cmp(&b.0)); o }
+type Hash = ring::digest::Digest;
+/// Copy one file, returning its checksum.
+fn copy(a: &Path, b: &Path, on: &mut dyn FnMut(u64)) -> std::io::Result<Hash> { let mut i = std::fs::File::open(a)?; let mut o = std::fs::File::create(b)?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut v = vec![0; 1 << 20]; loop { let n = i.read(&mut v)?; if n == 0 { break } o.write_all(&v[..n])?; c.update(&v[..n]); on(n as u64) } Ok(c.finish()) }
+fn sum(a: &Path, on: &mut dyn FnMut(u64)) -> std::io::Result<Hash> { let mut i = std::fs::File::open(a)?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut v = vec![0; 1 << 20]; loop { let n = i.read(&mut v)?; if n == 0 { break } c.update(&v[..n]); on(n as u64) } Ok(c.finish()) }
+fn sh(c: &str, a: &[&str]) -> Result<(), String> { let o = std::process::Command::new(c).args(a).env("LD_LIBRARY_PATH", "/lib:/drv/tools").output().map_err(|e| e.to_string())?; if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("it was refused").to_string()) } }
+
+pub fn run(d: &Drive, say: &dyn Fn(String, f32)) -> Result<(), String> {
+    if full::running() { return Err("close the full browser first (Super+Q in it)".into()) } if !drives().contains(d) { return Err("that stick isn't there any more".into()) }
+    say("Getting ready…".into(), 0.0); let _ = ram::save(); crate::settings::flush(true); let _g = ram::STICK.lock().unwrap_or_else(|e| e.into_inner()); let _ = std::fs::write("/run/copying", ""); let r = go(d, say); for m in ["/run/new/a", "/run/new/b"] { let _ = sh("umount", &[m]); } if full::mounted() { full::script(&["leave"]); }
+    for n in 1..3 { if Path::new(&format!("/dev/{}{n}", d.dev)).exists() { let _ = std::fs::write(format!("/run/st.{}{n}", d.dev), ""); } } let _ = std::fs::remove_file("/run/copying"); r
+}
+fn go(d: &Drive, say: &dyn Fn(String, f32)) -> Result<(), String> {
+    let io = |e: std::io::Error| match e.raw_os_error() { Some(libc::ENOSPC) => "the new stick is full".to_string(), Some(libc::EIO) => "one of the sticks stopped answering".into(), _ => e.to_string() }; let home = files::home();
+    let mut src = std::fs::File::open(format!("/dev/{}", parent(&rd("/run/stick")))).map_err(io)?; let mut head = vec![0u8; 2048 * 512]; src.read_exact(&mut head).map_err(io)?; let old: [u8; 512] = head[..512].try_into().unwrap();
+    let kept = full::script(&["space"]) == 0 && full::mounted(); let (b, two) = first(&old, d.sectors, kept)?; head[..512].copy_from_slice(&b);
+    // Let go of the new stick if it's open in Files.
+    for l in rd("/proc/mounts").lines() { let mut w = l.split(' '); if let (Some(dev), Some(at)) = (w.next(), w.next()) { if dev.starts_with(&format!("/dev/{}", d.dev)) { let at = at.replace("\\040", " "); sh("umount", &[&at]).map_err(|_| "the new stick is in use. Close anything open from it".to_string())?; } } }
+    say(format!("Erasing {}…", d.name), 0.0); let dev = format!("/dev/{}", d.dev); { let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&dev).map_err(io)?; f.seek(SeekFrom::End(-(1 << 20))).map_err(io)?; f.write_all(&vec![0; 1 << 20]).map_err(io)?; f.seek(SeekFrom::Start(0)).map_err(io)?; f.write_all(&head).map_err(io)?; f.sync_all().map_err(io)?;
+        use std::os::fd::AsRawFd; let mut ok = false; for _ in 0..20 { if unsafe { libc::ioctl(f.as_raw_fd(), 0x125F as _, 0) } == 0 { ok = true; break } std::thread::sleep(std::time::Duration::from_millis(250)) } if !ok { return Err("the new stick is in use. Unplug it, plug it back in and try again".into()) } }
+    let (p1, p2) = (format!("{dev}1"), format!("{dev}2")); for _ in 0..40 { if Path::new(&p1).exists() && (two.is_none() || Path::new(&p2).exists()) { break } std::thread::sleep(std::time::Duration::from_millis(100)) }
+    sh("busybox", &["mkfs.vfat", "-n", "WISP", &p1]).map_err(|e| format!("the new stick couldn't be prepared: {e}"))?; let (a, e) = (Path::new("/run/new/a"), Path::new("/run/new/b")); std::fs::create_dir_all(a).map_err(io)?; std::fs::create_dir_all(e).map_err(io)?; let vfat = |p: &str| sh("mount", &["-t", "vfat", "-o", "rw,noatime,utf8=1,shortname=mixed", p, "/run/new/a"]).map_err(|e| format!("the new stick couldn't be opened: {e}")); vfat(&p1)?;
+    let mut jobs: Vec<(PathBuf, PathBuf, u64, bool)> = walk(&home, &|p| p.starts_with("wisp/old") || p.starts_with("System Volume Information") || p.to_string_lossy().contains("~saving-")).into_iter().map(|(p, n, dir)| (home.join(&p), a.join(&p), n, dir)).collect();
+    if two.is_some() { let _ = std::process::Command::new("modprobe").arg("ext4").status(); sh("/drv/tools/mke2fs", &["-q", "-F", "-t", "ext4", "-m", "0", "-L", "WISPDATA", "-E", "lazy_itable_init=1,lazy_journal_init=1", &p2]).map_err(|e| format!("the new stick couldn't be prepared: {e}"))?; sh("mount", &["-t", "ext4", "-o", "noatime,nosuid,nodev", &p2, "/run/new/b"])?;
+        jobs.extend(walk(Path::new("/data"), &|p| p.starts_with("lost+found") || p.ends_with("full.new") || p.to_string_lossy().contains(".~new")).into_iter().map(|(p, n, dir)| (Path::new("/data").join(&p), e.join(&p), n, dir))) }
+    let total: u64 = jobs.iter().map(|j| j.2).sum::<u64>().max(1); let mut have = 0u64; let mut sums = vec![];
+    for (from, to, _, dir) in &jobs { if *dir { std::fs::create_dir_all(to).map_err(io)? } else { let h = copy(from, to, &mut |n| { have += n; say(format!("Copying {:.0} of {:.0} MB", have as f64 / 1e6, total as f64 / 1e6), have as f32 / total as f32 * 0.7) }).map_err(io)?; sums.push((to.clone(), h)); } if to.starts_with(e) { use std::os::unix::fs::MetadataExt; if let Ok(m) = from.metadata() { let _ = std::os::unix::fs::chown(to, Some(m.uid()), Some(m.gid())); let _ = std::fs::set_permissions(to, m.permissions()); } } }
+    // Read it all back from the stick itself, not from memory.
+    say("Finishing writing…".into(), 0.7); unsafe { libc::sync() } sh("umount", &["/run/new/a"])?; if two.is_some() { sh("umount", &["/run/new/b"])? } vfat(&p1)?; if two.is_some() { sh("mount", &["-t", "ext4", "-o", "ro", &p2, "/run/new/b"])? }
+    let mut have = 0u64; for (p, h) in &sums { let g = sum(p, &mut |n| { have += n; say(format!("Checking {:.0} of {:.0} MB", have as f64 / 1e6, total as f64 / 1e6), 0.72 + have as f32 / total as f32 * 0.28) }).map_err(io)?; if g.as_ref() != h.as_ref() { return Err(format!("{} didn't copy properly, so don't rely on the new stick", p.file_name().unwrap_or_default().to_string_lossy())) } } Ok(())
+}
+pub fn start(d: Drive) { { let mut s = STATE.lock().unwrap(); if s.busy { return } *s = State { busy: true, line: "Starting…".into(), done: 0.0 } } std::thread::spawn(move || { let r = run(&d, &|l, p| { { let mut s = STATE.lock().unwrap(); if s.line == l { return } s.line = l; s.done = p } ui::wake() }); *STATE.lock().unwrap() = State { busy: false, line: match r { Ok(()) => DONE.into(), Err(e) => format!("Couldn't copy Wisp: {e}. This stick is unchanged.") }, done: 0.0 }; ui::wake() }); }
+const DONE: &str = "Copied and checked. Shut down, take the old stick out, and start from the new one.";
+pub fn cli(a: &[String]) -> i32 {
+    let v = drives(); if v.is_empty() { println!("Plug in the USB stick you want Wisp on, then type clone again."); return 1 }
+    let Some(d) = a.first().and_then(|n| v.iter().find(|d| d.dev == *n)) else { println!("Copies this Wisp and everything on it to another stick. Everything on that stick is erased.\n"); for d in &v { println!("  clone {}    {}", d.dev, d.label()) } return 0 };
+    print!("Everything on {} will be erased. Type yes to go ahead: ", d.label()); let _ = std::io::stdout().flush(); let mut t = String::new(); let _ = std::io::stdin().read_line(&mut t); if t.trim() != "yes" { println!("Nothing was changed."); return 1 }
+    match run(d, &|l, _| { print!("\r{l}          "); let _ = std::io::stdout().flush(); }) { Ok(()) => { println!("\n{DONE}"); 0 } Err(e) => { eprintln!("\nCouldn't copy Wisp: {e}."); 1 } }
+}
+#[cfg(test)]
+mod tests { use super::*;
+    fn old() -> [u8; 512] { let mut b = [7u8; 512]; b[510] = 0x55; b[511] = 0xaa; b[440..444].copy_from_slice(&0x5749_5350u32.to_le_bytes()); b }
+    #[test] fn clone_divides_the_new_stick() { let (b, p) = first(&old(), 120_164_352, true).unwrap(); let n = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()); assert_eq!((b[0], b[446], b[450], n(454)), (7, 0x80, 0x0c, 2048)); let (s, l) = p.unwrap(); assert!(s >= 2048 + n(458) && s as u64 + l as u64 <= 120_164_352); assert_eq!((b[466], n(470), n(474)), (0x83, s, l)); assert_eq!(full::plan(&b, 120_164_352), Ok((s, l))) }
+    #[test] fn clone_small_and_wrong() { assert!(first(&old(), 1_000_000, true).is_err()); let (_, p) = first(&old(), 2_097_152, true).unwrap(); assert!(p.is_none()); assert!(first(&[0; 512], 120_164_352, true).is_err()) }
+}

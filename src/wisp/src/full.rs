@@ -43,14 +43,14 @@ fn make_space() -> Result<(), String> {
 /// Nothing there yet, for example because setting up was interrupted or it was wiped.
 fn blank(dev: &str) -> bool { let mut b = vec![0u8; 4096]; std::fs::File::open(dev).and_then(|mut f| f.read_exact(&mut b)).is_ok() && b.iter().all(|x| *x == 0) }
 /// Wipe the start of a damaged extra space, so the next install makes a new one.
-fn wipe() { let Ok(o) = std::process::Command::new("/bin/blkid").output() else { return }; if let Some(d) = String::from_utf8_lossy(&o.stdout).lines().find(|l| l.contains("LABEL=\"WISPDATA\"")).and_then(|l| l.split(':').next()) { if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(d) { let _ = f.write_all(&[0u8; 8192]); let _ = f.sync_all(); } } }
+fn wipe() { let us = std::fs::read_to_string("/run/stick").unwrap_or_default().trim().trim_end_matches(|c: char| c.is_ascii_digit()).to_string(); let us = if us.is_empty() { us } else { format!("/dev/{us}") }; let Ok(o) = std::process::Command::new("/bin/blkid").output() else { return }; if let Some(d) = String::from_utf8_lossy(&o.stdout).lines().find(|l| l.contains("LABEL=\"WISPDATA\"") && !us.is_empty() && l.starts_with(&us)).and_then(|l| l.split(':').next()) { if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(d) { let _ = f.write_all(&[0u8; 8192]); let _ = f.sync_all(); } } }
 /// Where the extra space goes: (first sector, length). Refuses anything that isn't plainly a Wisp stick with free room.
 pub fn plan(b: &[u8; 512], sectors: u64) -> Result<(u32, u32), String> {
     let n = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()); if b[510] != 0x55 || b[511] != 0xaa || n(440) != 0x5749_5350 { return Err("this isn't a standard Wisp stick".into()) } if b[478..510].iter().any(|x| *x != 0) { return Err("the stick has other partitions on it, so Wisp left it alone".into()) }
     let end = n(454) as u64 + n(458) as u64; if n(454) == 0 || end > sectors { return Err("this isn't a standard Wisp stick".into()) } if b[462..478].iter().any(|x| *x != 0) { let (s, l) = (n(470) as u64, n(474) as u64); if b[466] == 0x83 && s >= end && s + l <= sectors { return Ok((s as u32, l as u32)) } return Err("the stick has another partition on it, so Wisp left it alone".into()) }
     let start = (end + 2047) / 2048 * 2048; let len = sectors.min(u32::MAX as u64).saturating_sub(start) / 2048 * 2048; if len < 2 << 20 { return Err("small".into()) } Ok((start as u32, len as u32))
 }
-fn entry(b: &mut [u8; 512], start: u32, len: u32) { b[462..478].copy_from_slice(&[0, 0xfe, 0xff, 0xff, 0x83, 0xfe, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0]); b[470..474].copy_from_slice(&start.to_le_bytes()); b[474..478].copy_from_slice(&len.to_le_bytes()) }
+pub fn entry(b: &mut [u8; 512], start: u32, len: u32) { b[462..478].copy_from_slice(&[0, 0xfe, 0xff, 0xff, 0x83, 0xfe, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0]); b[470..474].copy_from_slice(&start.to_le_bytes()); b[474..478].copy_from_slice(&len.to_le_bytes()) }
 /// Tell the kernel about a partition without it having to re-read a disk that's in use.
 fn add(f: &std::fs::File, start: i64, len: i64, no: i32) -> std::io::Result<()> {
     #[repr(C)] struct Part { start: i64, len: i64, no: i32, dev: [u8; 64], vol: [u8; 64] } #[repr(C)] struct Arg { op: i32, flags: i32, len: i32, data: *mut libc::c_void } use std::os::fd::AsRawFd;

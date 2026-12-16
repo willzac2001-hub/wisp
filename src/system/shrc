@@ -17,6 +17,7 @@ settings() { wisp ctl settings; }
 report() { wisp report; }
 pc() { wisp ctl pc; }
 bios() { wisp ctl bios; }
+clone() { wisp clone "$@"; }
 full() { wisp full "$@"; }
 apps() { case "$1" in add) shift; case "$1" in http*) wisp apps add "$@";; *) wisp apps add "$(realpath "$*")";; esac;; *) wisp apps "$@";; esac; }
 help() { cat <<'H'
@@ -25,6 +26,7 @@ Wisp commands
   new            start a new document           theme [NAME]   list or change themes
   bench [TEST]   speed test, results saved      info           about this PC
   pc             battery, heat, controls       bios           restart into BIOS settings
+  clone          copy Wisp to another stick
   monitor        live performance graphs        settings       open Settings
   update         get the newest Wisp            update check   just look
   update back    return to the last version     report         save a hardware report

@@ -30,6 +30,10 @@ FULL BROWSER (optional)
   and when you close it. Shut down from Wisp's menu rather than by holding the power button.
   Update it now and then, because browsers need security fixes.
 
+MOVING TO ANOTHER STICK
+  Settings, Updates, Copy Wisp to another stick. Everything on the other stick is erased.
+  Copying the files across in Windows doesn't work, because the stick also needs start-up code.
+
 APPS
   Web apps and games: an HTML file, or a folder or zip with an index.html in it.
   Programs: self-contained ("static" or "musl") 64-bit Linux programs. They run in a window

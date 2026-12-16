@@ -4,7 +4,8 @@
 exec >>/tmp/full.log 2>&1; [ "$1" = run ] && echo "== $(date) $*"
 DATA=/data; export LD_LIBRARY_PATH=/drv/tools
 space() { # attach Wisp's extra space on the stick, checking it first in case the stick was pulled out
-  mountpoint -q $DATA && return 0; d=$(blkid | grep 'LABEL="WISPDATA"' | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
+  mountpoint -q $DATA && return 0; u=$(cat /run/stick); u=/dev/${u%?}   # the one on our own stick, if two are plugged in
+  l=$(blkid | grep 'LABEL="WISPDATA"'); d=$(echo "$l" | grep "^$u" | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
   mkdir -p $DATA; modprobe ext4; m=$(/drv/tools/e2fsck -p "$d"); [ $? -lt 4 ] || /drv/tools/e2fsck -y "$d"; case $m in *": clean,"*) ;; *) echo "$m";; esac; mount -t ext4 -o noatime,nosuid,nodev,commit=5 "$d" $DATA
 }
 case $1 in
