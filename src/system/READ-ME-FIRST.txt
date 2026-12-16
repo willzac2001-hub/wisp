@@ -22,7 +22,8 @@ USING IT
 FULL BROWSER (optional)
   Chromium, for sites Wisp's own browser can't manage. Settings, Browser, Install full browser.
   Open it from the home screen, or with the globe button in Wisp's browser to take the page along.
-  Back to Wisp: close its window, or press Super+Q. If it seems stuck: Ctrl+Alt+Backspace.
+  Super+Tab (or three fingers up on the trackpad) flips between it and Wisp with both open.
+  To close it: close its window, or press Super+Q. If it seems stuck: Ctrl+Alt+Backspace.
   It uses the empty space at the end of this stick, which Windows will show as an unknown partition.
   If Windows offers to format it, say no. Logins are kept there unencrypted.
   On PCs with 6 GB of memory or more it runs from memory, and saves logins to the stick every couple of minutes

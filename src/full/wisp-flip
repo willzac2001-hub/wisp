@@ -1,0 +1,3 @@
+#!/bin/sh
+# Super+Tab: show Wisp, leaving the browser open.
+[ -p $HOME/.wisp-out ] && timeout 1 sh -c 'echo flip > $HOME/.wisp-out'

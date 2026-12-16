@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod ram; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod ram; mod system; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -49,6 +49,9 @@ impl Screen {
 impl Drop for Screen { fn drop(&mut self) { unsafe { libc::munmap(self.mem as _, self.len); libc::close(self.fd); } } }
 /// Stop the text console drawing over us.
 fn quiet_console() { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x5606 as _, 1); libc::ioctl(t, 0x4B3A as _, 1); libc::close(t); } } }
+/// Switch to one of the PC's separate full-screen sessions: 1 is Wisp, 2 is the full browser. False if it wouldn't let go.
+fn screen_no(n: i32) -> bool { if n != 1 { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, 0); libc::close(t); } } } // Linux won't switch away from a screen marked as drawing for itself
+    unsafe { let t = libc::open(c"/dev/tty0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t < 0 { return false } libc::ioctl(t, 0x5606 as _, n); let mut ok = false; for _ in 0..60 { let mut v = [0u16; 3]; if libc::ioctl(t, 0x5603 as _, v.as_mut_ptr()) == 0 && v[0] as i32 == n { ok = true; break } std::thread::sleep(Duration::from_millis(50)) } libc::close(t); ok } }
 fn auto_scale(h: i32) -> u32 { if h >= 2000 { 200 } else if h >= 1500 { 150 } else if h >= 1300 { 125 } else { 100 } }
 
 fn run() -> i32 {
@@ -66,18 +69,25 @@ fn run() -> i32 {
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
     quiet_console();
     settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen();
-    let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32);
+    let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
     let (mut redraw, mut tick, mut blink, mut typed) = (true, Instant::now(), Instant::now(), None::<Instant>);
     loop {
         if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) }
-        if let Some(e) = d.exit { if ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
+        if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
+        // The full browser closed while Wisp was showing.
+        if let Some(r) = &open { match r.try_recv() { Ok(m) => { open = None; if let Some(m) = m { d.say(m) } redraw = true; continue } Err(std::sync::mpsc::TryRecvError::Disconnected) => open = None, _ => {} } }
         if let Some(url) = d.full.take() {
-            // Hand the whole screen and keyboard over, wait, and take them back.
-            let mut say = |t: &str, p: f32| { let f = ui(18.0); c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); if p > 0.0 { let r = Rect::new(size.0 / 2 - s(130), size.1 / 2 + s(24), s(260), s(6)); c.round(r, s(3), theme::line()); c.round(Rect::new(r.x, r.y, (r.w as f32 * p) as i32, r.h), s(3), theme::acc()) } scr.show(&c) };
-            ram::warm(); while let Some((t, p)) = ram::waiting() { say(&t, p); std::thread::sleep(Duration::from_millis(60)) } say("Opening the full browser…", 0.0); drop(scr); drop(inp);
-            let m = full::session(&url); quiet_console();
+            // The full browser has a screen of its own (number 2). Hand over, wait for it to close or for Super+Tab, and take the screen back.
+            let mut say = |t: &str, p: f32| { let f = ui(18.0); c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); if p > 0.0 { let r = Rect::new(size.0 / 2 - s(130), size.1 / 2 + s(24), s(260), s(6)); c.round(r, s(3), theme::line()); c.round(Rect::new(r.x, r.y, (r.w as f32 * p) as i32, r.h), s(3), theme::acc()) } else { let (t, f) = ("Super+Tab brings you back to Wisp and keeps it open. Super+Q closes it.", ui(14.0)); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0 + sf(34.0), t, f, theme::soft()); } scr.show(&c) };
+            if open.is_none() { ram::warm(); while let Some((t, p)) = ram::waiting() { say(&t, p); std::thread::sleep(Duration::from_millis(60)) } say("Opening the full browser…", 0.0) } else if !url.is_empty() { full::tell(&format!("open {}", full::clean(&url))); }
+            drop(scr); drop(inp); let back = open.is_some(); screen_no(2); if back { input::nudge() } power::hold(true);
+            if !back { let (tx, rx) = std::sync::mpsc::channel(); std::thread::spawn(move || { let m = full::session(&url); let _ = tx.send(m); wake() }); open = Some(rx) }
+            let mut flip = full::Flip::default(); let m = loop {
+                match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
+                if flip.pressed() && screen_no(1) { break None }
+            }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
-            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); settings::apply_all(); d.back(m); redraw = true; tick = Instant::now(); continue
+            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); redraw = true; tick = Instant::now(); continue
         }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;

@@ -9,10 +9,14 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [x] Typing comes first in Wisp's own browser, even while a page loads
 - [x] Page and typing timings in the hardware report, so slowness can be traced
 
-## 2. System page and controls
-- [ ] Battery: charge, time left, health, power draw, plugged in or not
-- [ ] Live readings: every temperature, processor speed, memory, Wi-Fi signal, stick speed, fans where reported
-- [ ] Controls: quiet / balanced / fast, brightness, volume, Wi-Fi on and off, battery charge limit where the laptop has one
+## 2. System page and controls (0.7.0)
+- [x] Battery: charge, time left, health, power draw, plugged in or not
+- [x] Live readings: every temperature, processor speed, memory, Wi-Fi signal, stick speed, fans where reported
+- [x] Controls: quiet / balanced / fast, brightness, volume, Wi-Fi on and off, battery charge limit where the laptop has one
+
+- [x] Restart into BIOS settings (power menu, This PC page, `bios`)
+- [x] Super+Tab flips between Wisp and Chromium with both open, until part 4
+- [ ] Check on real laptops: flipping, coretemp, laptop fan plans, graphics-chip video
 
 ## 3. Moving files
 - [ ] Send and receive over the same Wi-Fi: Wisp shows a QR code, the phone or PC opens a page, no app or account
@@ -31,4 +35,5 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 ## Test laptops
 - Acer Swift SF314-43: Ryzen 5 5500U, AMD graphics, mt7921e Wi-Fi, 15 GB
 - HP EliteBook 840 G8: i5-1145G7, Intel Xe graphics, AX201 Wi-Fi, Realtek ALC285 sound, 15 GB. Wi-Fi, graphics and sound drivers load
+- HP sensors: battery at 77% health after 142 cycles, no fan speed, no charge limit in Linux
 - The stick (General UDisk, 29 GB) reads about 28 MB/s and writes about 2 MB/s

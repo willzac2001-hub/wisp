@@ -3,7 +3,7 @@ import re,sys,os,subprocess,hashlib
 from concurrent.futures import ThreadPoolExecutor
 dl,out=sys.argv[1:]; os.makedirs(dl,exist_ok=True); os.makedirs(out,exist_ok=True)
 M='https://deb.debian.org/debian'; S='https://security.debian.org/debian-security'
-WANT='''chromium chromium-sandbox sway seatd udev kmod alsa-utils libgl1-mesa-dri libegl1 libgles2 mesa-va-drivers libva2 libva-drm2 intel-media-va-driver i965-va-driver fonts-liberation fonts-noto-color-emoji fonts-noto-cjk
+WANT='''chromium chromium-l10n chromium-sandbox sway seatd udev kmod alsa-utils libgl1-mesa-dri libegl1 libgles2 mesa-va-drivers libva2 libva-drm2 intel-media-va-driver i965-va-driver fonts-liberation fonts-noto-color-emoji fonts-noto-cjk
  libc-bin hostname dash coreutils util-linux tzdata ca-certificates bash sed grep procps grim
  firmware-amd-graphics firmware-intel-graphics firmware-sof-signed firmware-intel-sound firmware-misc-nonfree'''.split()
 WANT.remove('fonts-noto-cjk')   # 90 MB of Chinese, Japanese and Korean fonts: add it back if you need them

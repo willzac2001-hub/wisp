@@ -26,7 +26,7 @@ pub fn wpa(cmd: &str) -> Option<String> {
     let _ = std::fs::remove_file(&me); r
 }
 /// wpa_supplicant prints odd bytes in names as \xNN.
-fn plain(s: &str) -> String { let b = s.as_bytes(); let mut o = vec![]; let mut i = 0; while i < b.len() { if b[i] == b'\\' && i + 1 < b.len() { match b[i + 1] { b'x' if i + 3 < b.len() => { o.push(u8::from_str_radix(&s[i + 2..i + 4], 16).unwrap_or(b'?')); i += 4; continue } c => { o.push(c); i += 2; continue } } } o.push(b[i]); i += 1 } String::from_utf8_lossy(&o).into() }
+pub fn plain(s: &str) -> String { let b = s.as_bytes(); let mut o = vec![]; let mut i = 0; while i < b.len() { if b[i] == b'\\' && i + 1 < b.len() { match b[i + 1] { b'x' if i + 3 < b.len() => { o.push(u8::from_str_radix(&s[i + 2..i + 4], 16).unwrap_or(b'?')); i += 4; continue } c => { o.push(c); i += 2; continue } } } o.push(b[i]); i += 1 } String::from_utf8_lossy(&o).into() }
 #[derive(Clone, PartialEq)]
 pub struct Net { pub name: String, pub dbm: i32, pub lock: bool, pub ent: bool, pub sae_only: bool }
 fn scan() -> Vec<Net> {
@@ -92,7 +92,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 9, title: "Check for updates once a day", key: "update_auto", def: 1, vals: ONOFF, note: "It only tells you. Nothing installs until you say so." },
 ];
 fn val(o: &Opt) -> i64 { if o.key == "scale" { SCALE.load(std::sync::atomic::Ordering::Relaxed) as i64 } else { num(o.key).unwrap_or(o.def) } }
-fn cpu_mode() { let m = num("cpu_mode").unwrap_or(0); let (gov, epp): (&[&str], &str) = match m { 1 => (&["performance"], "performance"), 2 => (&["powersave"], "power"), _ => (&["schedutil", "ondemand", "powersave"], "balance_performance") };
+pub fn cpu_mode() { let m = num("cpu_mode").unwrap_or(0); let (gov, epp): (&[&str], &str) = match m { 1 => (&["performance"], "performance"), 2 => (&["powersave"], "power"), _ => (&["schedutil", "ondemand", "powersave"], "balance_performance") };
     for c in std::fs::read_dir("/sys/devices/system/cpu").into_iter().flatten().flatten() { let d = c.path().join("cpufreq"); let have = std::fs::read_to_string(d.join("scaling_available_governors")).unwrap_or_default(); if let Some(g) = gov.iter().find(|g| have.split_whitespace().any(|h| h == **g)) { let _ = std::fs::write(d.join("scaling_governor"), g); } let _ = std::fs::write(d.join("energy_performance_preference"), epp); } }
 /// Apply saved choices that live outside the desktop.
 pub fn apply_all() { if num("cpu_mode").unwrap_or(0) != 0 { cpu_mode() } }

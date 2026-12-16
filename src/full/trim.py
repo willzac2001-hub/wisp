@@ -13,7 +13,7 @@ for d in glob.glob(f'{r}/usr/share/doc/*'):   # keep the licences
     for f in glob.glob(d+'/**',recursive=True):
         if os.path.isfile(f) and os.path.basename(f)!='copyright': os.remove(f)
 for f in glob.glob(f'{r}/usr/lib/chromium/locales/*.pak'):
-    if not re.search(r'/(en-GB|en-US|cy|fr|de|es|it|pl|pt-PT)\.pak',f): gone+=os.path.getsize(f); os.remove(f)
+    if not re.search(r'/(en-GB|en-US|cy)\.pak',f): gone+=os.path.getsize(f); os.remove(f)
 # drivers
 alld={os.path.relpath(f,ms):f for f in glob.glob(ms+'/kernel/**/*.ko*',recursive=True)}; name={os.path.basename(p).split('.ko')[0].replace('-','_'):p for p in alld}
 def info(f,k): return [x for x in subprocess.run(['modinfo','-F',k,f],capture_output=True,text=True).stdout.split('\n') if x]

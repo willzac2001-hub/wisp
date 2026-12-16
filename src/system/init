@@ -38,7 +38,7 @@ fi
 mkdir -p /usb/Documents /usb/system; echo "${d#/dev/}" > /run/stick
 say 85 "Opening your desktop"
 
-modprobe efivarfs 2>/dev/null; [ -d /sys/firmware/efi/efivars ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+modprobe -a coretemp k10temp 2>/dev/null; modprobe efivarfs 2>/dev/null; [ -d /sys/firmware/efi/efivars ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
 # Keep the boot menu on the stick in step with this version.
 if [ -d /usb/boot/grub ]; then
   put() { cmp -s "$1" "$2" || { mkdir -p "${2%/*}"; cp "$1" "$2.new" && sync && mv "$2.new" "$2"; }; }

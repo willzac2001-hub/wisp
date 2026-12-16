@@ -1,0 +1,6 @@
+#!/bin/sh
+# Carries out what Wisp asks while the browser is open.
+[ -p $HOME/.wisp-in ] || exit; exec 3<>$HOME/.wisp-in
+while read -r what with <&3; do
+  case $what in open) /usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic "$with" >/dev/null 2>&1 & ;; volume) wisp-sound "$with%";; quit) wisp-leave;; esac
+done

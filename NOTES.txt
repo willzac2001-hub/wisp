@@ -1,1 +1,1 @@
-Speed. The full browser now runs from memory and can use the graphics chip for video: after updating Wisp, press Update it in Settings, Browser. Typing comes first while pages load, and Wi-Fi and the processor stop napping while you work.
+Super+Tab flips between Wisp and the full browser without closing it. New This PC page: battery, temperatures and controls (click the battery in the bar). Restart into BIOS settings from the power menu. Afterwards, press Update it in Settings, Browser.

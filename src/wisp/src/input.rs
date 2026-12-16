@@ -24,6 +24,9 @@ pub fn merge(v: Vec<Event>) -> Vec<Event> {
     let mut o: Vec<Event> = Vec::with_capacity(v.len());
     for e in v { match (o.last_mut(), &e) { (Some(Event::Move { x, y, drag }), Event::Move { x: a, y: b, drag: d }) if *drag == *d => { *x = *a; *y = *b } (Some(Event::Wheel { x, y, dy }), Event::Wheel { x: a, y: b, dy: d }) if (*x, *y) == (*a, *b) => *dy += *d, _ => o.push(e) } } o
 }
+/// After coming back, the full browser's window manager doesn't look at the keyboard again until something stirs, and so misses
+/// the first key. Stir it with an empty report that presses nothing.
+pub fn nudge() { std::thread::spawn(|| for ms in [350, 900] { std::thread::sleep(std::time::Duration::from_millis(ms)); for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() { if !e.file_name().to_string_lossy().starts_with("event") { continue } use std::os::unix::fs::OpenOptionsExt; if let Ok(f) = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(e.path()) { use std::os::fd::AsRawFd; for (type_, code) in [(4u16, 4u16), (0, 0)] { let ev = libc::input_event { time: libc::timeval { tv_sec: 0, tv_usec: 0 }, type_, code, value: 0 }; unsafe { libc::write(f.as_raw_fd(), &ev as *const _ as _, std::mem::size_of_val(&ev)); } } } } }); }
 impl Drop for Input { fn drop(&mut self) { unsafe { for d in self.devs.values() { libc::close(d.fd); } libc::close(self.watch); } } }
 impl Input {
     pub fn new(w: i32, h: i32) -> Input {

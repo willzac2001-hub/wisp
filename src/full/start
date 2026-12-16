@@ -27,6 +27,9 @@ if [ -n "$c" ]; then
   for m in Master Speaker Headphone PCM Front; do amixer -q -c $c set $m unmute 2>/dev/null; done; for m in Speaker Headphone PCM Front; do amixer -q -c $c set $m 100% 2>/dev/null; done; v=$(head -c 3 /home/wisp/.wisp-volume 2>/dev/null | tr -dc 0-9); amixer -q -c $c set Master "${v:-60}%" 2>/dev/null
 else : > /run/asound.conf; fi; say "sound card ${c:-none}: $(cat /proc/asound/cards 2>/dev/null | tr "\n" " ")"
 seatd -g seat -n 3 3>/run/wisp/seat 2>>/run/wisp/log & s=$!; for i in $(seq 40); do [ -S /run/seatd.sock ] && break; sleep .05; done
+for p in in out; do rm -f /home/wisp/.wisp-$p; mkfifo -m 600 /home/wisp/.wisp-$p; chown 1000:1000 /home/wisp/.wisp-$p; done
+# Downloads go to your Wisp Documents. (An ordinary default: you can change it in Chromium.)
+mkdir -p /home/wisp/.config; chown 1000:1000 /home/wisp/.config; [ -e /home/wisp/.config/user-dirs.dirs ] || { echo 'XDG_DOWNLOAD_DIR="$HOME/Documents"' > /home/wisp/.config/user-dirs.dirs; chown 1000:1000 /home/wisp/.config/user-dirs.dirs; }
 say start
 desk() { # $1: extra settings
 setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 TZ="$TZ" XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock \
