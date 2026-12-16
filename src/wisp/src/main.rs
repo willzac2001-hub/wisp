@@ -1,5 +1,7 @@
 //! Wisp: one small program that is the whole desktop. It draws straight to the screen memory the
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
+/// Much quicker than the C library's own for web pages, which make and drop millions of small things.
+#[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
@@ -87,6 +89,7 @@ fn headless(size: &str, script: &str) -> i32 {
             "wheel" => { d.draw(&mut c); d.event(Event::Wheel { x: w / 2, y: h / 2, dy: n[0] }, sz); }
             "wait" => { let t = Instant::now(); while (t.elapsed().as_millis() as i32) < n[0] { std::thread::sleep(Duration::from_millis(30)); if d.event(Event::Tick, sz) { d.draw(&mut c) } } }
             "open" => { d.cx.cmds.push(Cmd::File(a.into())); d.run_cmds() } "web" => { d.cx.cmds.push(Cmd::Web(a.into())); d.run_cmds() }
+            "lap" => { thread_local! { static T: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; } T.with(|t| { if let Some(x) = t.get() { println!("lap {} {:.1} ms", a, x.elapsed().as_secs_f64() * 1000.0) } t.set(Some(Instant::now())) }) }
             "time" => { let t = Instant::now(); for _ in 0..20 { d.draw(&mut c) } println!("draw {:.2} ms", t.elapsed().as_secs_f64() * 50.0) }
             "shot" => { d.cx.blink = true; d.draw(&mut c); let b: Vec<u8> = c.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); image::save_buffer(a, &b, w as u32, h as u32, image::ColorType::Rgb8).unwrap() }
             _ => {}

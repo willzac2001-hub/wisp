@@ -11,7 +11,7 @@ pub enum Do { Nav(String, bool), Push(String, bool, String), Go(i32), Focus(i32)
 pub struct Host {
     dom: Dom, vals: HashMap<Id, String>, images: net::Images, pub url: String, pub base: Option<url::Url>, /** where each element is: x, y, width, height */ pub rects: HashMap<Id, [f32; 4]>, pub styles: HashMap<Id, Rc<Style>>, pub laid: bool,
     /** scroll x, y, window width, height, page height */ pub view: [f32; 5], pub focus: i32, pub hist: usize, pub dirty: bool, pub css_dirty: bool, /** rules added one at a time by scripts */ pub rules: HashMap<Id, String>, pub todo: Vec<Do>, pub fresh: Vec<Id>, seen: HashSet<Id>, sels: HashMap<String, Option<Rc<Vec<css::Sel>>>>,
-    pub surf: HashMap<Id, Surface>, tx: Option<Sender<net::Done>>, mods: HashMap<String, Option<String>>, map: Vec<(String, String)>, store: Option<String>, stored: bool,
+    pub surf: HashMap<Id, Surface>, tx: Option<Sender<net::Done>>, mods: HashMap<String, Option<String>>, map: Vec<(String, String)>, /** modules scripts are waiting for: request number and address */ asked: Vec<(u32, String)>, store: Option<String>, stored: bool,
 }
 thread_local! { static H: RefCell<Host> = RefCell::new(Host::default()); static STOP: Cell<Option<Instant>> = const { Cell::new(None) }; static HALTED: Cell<bool> = const { Cell::new(false) }; }
 fn h<R>(f: impl FnOnce(&mut Host) -> R) -> R { H.with(|x| f(&mut x.borrow_mut())) }
@@ -108,6 +108,7 @@ fn natives<'js>(c: &Ctx<'js>) -> R<Object<'js>> {
         "nav": |u: String, r: bool| h(|h| { let t = if u.starts_with('\u{1}') { u } else { match h.join(&u) { Some(u) => u.to_string(), None => return } }; if h.todo.iter().filter(|d| matches!(d, Do::Nav(..))).count() < 3 { h.todo.push(Do::Nav(t, r)) } }), "hist": |_x: i32| h(|h| h.hist as i32), "go": |n: i32| h(|h| h.todo.push(Do::Go(n))), "scroll": |_x: f64, y: f64| h(|h| { h.view[1] = (y as f32).clamp(0.0, (h.view[4] - h.view[3]).max(0.0)); h.todo.push(Do::Scroll(y as f32)) }),
         "toast": |s: String| h(|h| if h.todo.len() < 100 { h.todo.push(Do::Toast(s.chars().take(200).collect())) }), "clip": |s: String| h(|h| h.todo.push(Do::Clip(s))), "log": |s: String| if debug() { eprintln!("js: {}", s.chars().take(1500).collect::<String>()) }, "now": move || t0.elapsed().as_secs_f64() * 1000.0, "agent": || AGENT.to_string(),
         "cookie": |s: String| h(|h| net::cookie(&s, &h.url)), "media": |q: String| h(|h| css::media(&q, h.view[2], h.view[3])), "cvNew": |i: i32, w: f64, hh: f64| h(|h| if h.surf.len() < 400 { h.surf.insert(i as Id, Surface::new(w, hh)); h.dirty = true }),
+        "mod": |id: u32, base: String, name: String| h(|h| h.url.clone()).pipe(|page| { let u = resolve(if base.is_empty() { &page } else { &base }, &name); if let Some(u) = &u { h(|h| h.asked.push((id, u.clone()))) } u }),
         "load": || h(|h| h.store.clone().or_else(|| h.store_file().and_then(|f| std::fs::read_to_string(f).ok()))), "save": |s: String| h(|h| if s.len() < 5 << 20 { h.store = Some(s); h.stored = true }),
     }
     Ok(w)
@@ -120,8 +121,15 @@ fn resolve(base: &str, name: &str) -> Option<String> { let m = h(|h| h.map.iter(
 struct Mods;
 impl Resolver for Mods { fn resolve<'js>(&mut self, _: &Ctx<'js>, base: &str, name: &str, _: Option<ImportAttributes<'js>>) -> R<String> { resolve(base, name).ok_or_else(|| rquickjs::Error::new_resolving(base, name)) } }
 impl Loader for Mods { fn load<'js>(&mut self, c: &Ctx<'js>, name: &str, _: Option<ImportAttributes<'js>>) -> R<Module<'js, Declared>> {
-    let (have, page) = h(|h| (h.mods.get(name).cloned(), h.url.clone())); let src = match have { Some(s) => s, None => { let s = net::module_now(name, &page); STOP.with(|t| t.set(Some(Instant::now() + Duration::from_secs(4)))); h(|h| h.mods.insert(name.into(), s.clone())); s } };
+    let (have, page) = h(|h| (h.mods.get(name).cloned(), h.url.clone())); let src = match have { Some(s) => s, None => { if debug() { eprintln!("js: waiting for {name}") } let s = net::module_now(name, &page).map(|s| later(&s, true)); STOP.with(|t| t.set(Some(Instant::now() + Duration::from_secs(4)))); h(|h| h.mods.insert(name.into(), s.clone())); s } };
     let src = src.ok_or_else(|| rquickjs::Error::new_loading(name))?; let src = if name.split('?').next().unwrap_or("").ends_with(".json") { format!("export default {src}") } else { src }; let m = Module::declare(c.clone(), name, src)?; if let Ok(o) = m.meta() { let _ = o.set("url", name); } Ok(m) } }
+/// Scripts may ask for more modules while running: import("./x.js"). Point those at prelude.js's `$wimport`, which lets
+/// them download in the background instead of holding everything up.
+fn later(src: &str, module: bool) -> String {
+    let b = src.as_bytes(); let mut o = String::new(); let mut at = 0; let mut from = 0;
+    while let Some(p) = src[from..].find("import(") { let i = from + p; from = i + 7; if i > 0 && (b[i - 1].is_ascii_alphanumeric() || matches!(b[i - 1], b'_' | b'$' | b'.' | b'"' | b'\'' | b'`')) { continue } o.push_str(&src[at..i]); o.push_str(if module { "$wimport(import.meta.url," } else { "$wimport(null," }); at = i + 7 }
+    if at == 0 { return src.into() } o.push_str(&src[at..]); o
+}
 /// Addresses of the modules a module imports, found by a quick look through its text.
 fn imports(src: &str) -> Vec<String> {
     let b = src.as_bytes(); let mut o = vec![]; let mut i = 0;
@@ -135,7 +143,7 @@ fn job(c: &Ctx) -> bool { use rquickjs::qjs; let mut x = std::ptr::null_mut(); l
 /// 0 ordinary, 1 module, None for data or anything else in a script tag.
 fn kind(n: &Node) -> Option<u8> { let t = n.attr("type").unwrap_or("").trim().to_lowercase(); match t.as_str() { "module" => Some(1), "" | "text/javascript" | "application/javascript" | "application/x-javascript" | "text/ecmascript" | "application/ecmascript" => if n.attr("nomodule").is_some() { None } else { Some(0) }, _ => None } }
 struct Script { id: Id, module: bool, /** 0 in order, 1 after the page, 2 whenever it arrives */ when: u8, url: Option<String>, code: Option<String>, state: u8 }
-pub struct Js { w: Option<Persistent<Object<'static>>>, ctx: Option<Context>, _rt: Runtime, pub host: Host, scripts: Vec<Script>, stage: u8, wait: HashSet<String>, strikes: u8, /** time scripts have used lately, in ms */ busy: u64, since: Instant, pub dead: bool, next: Option<Instant>, born: Instant }
+pub struct Js { w: Option<Persistent<Object<'static>>>, ctx: Option<Context>, _rt: Runtime, pub host: Host, scripts: Vec<Script>, stage: u8, wait: HashSet<String>, strikes: u8, /** time scripts have used lately, in ms */ busy: u64, since: Instant, /** module requests on their way */ mods: Vec<(u32, String)>, pub dead: bool, next: Option<Instant>, born: Instant }
 pub struct Bits<'a> { pub dom: &'a mut Dom, pub vals: &'a mut HashMap<Id, String>, pub images: &'a mut net::Images }
 
 impl Js {
@@ -144,7 +152,7 @@ impl Js {
         rt.set_interrupt_handler(Some(Box::new(|| { let over = STOP.with(|s| s.get()).map_or(false, |t| Instant::now() > t); if over { HALTED.with(|h| h.set(true)) } over })));
         rt.set_host_promise_rejection_tracker(Some(Box::new(|c, p, r, handled| if !handled && debug() { let _ = p; eprintln!("js: unhandled rejection: {}", r.as_object().and_then(|o| o.get::<_, String>("message").ok()).or_else(|| r.get::<rquickjs::convert::Coerced<String>>().ok().map(|s| s.0)).unwrap_or_default()); let _ = c; })));
         let ctx = Context::full(&rt).ok()?; let host = Host { url: url.into(), base: Some(base.clone()), tx: Some(tx), view, focus: -1, ..Default::default() };
-        let mut j = Js { w: None, ctx: Some(ctx), _rt: rt, host, scripts: vec![], stage: 0, wait: HashSet::new(), strikes: 0, busy: 0, since: Instant::now(), dead: false, next: None, born: Instant::now() };
+        let mut j = Js { w: None, ctx: Some(ctx), _rt: rt, host, scripts: vec![], stage: 0, wait: HashSet::new(), strikes: 0, busy: 0, since: Instant::now(), mods: vec![], dead: false, next: None, born: Instant::now() };
         H.with(|h| std::mem::swap(&mut j.host, &mut h.borrow_mut()));
         let r = j.ctx.as_ref().unwrap().with(|c| { let go = || -> R<Persistent<Object<'static>>> { let w = natives(&c)?; let f: Function = c.eval(include_str!("prelude.js"))?; let _: () = f.call((w.clone(), c.globals()))?; Ok(Persistent::save(&c, w)) }; go().catch(&c).map_err(|e| e.to_string()) });
         H.with(|h| std::mem::swap(&mut j.host, &mut h.borrow_mut()));
@@ -170,21 +178,21 @@ impl Js {
         for i in v { self.host.seen.insert(i); self.add(d, i, false) }
     }
     fn add(&mut self, d: &Dom, i: Id, late: bool) {
-        let n = &d.n[i as usize]; let Some(k) = kind(n) else { return }; let module = k == 1; let src = n.attr("src").map(|s| s.to_string()); let url = src.as_ref().and_then(|s| self.host.join(s)).map(|u| u.to_string()); let code = if src.is_some() { None } else { Some(d.text(i)) };
+        let n = &d.n[i as usize]; let Some(k) = kind(n) else { return }; let module = k == 1; let src = n.attr("src").map(|s| s.to_string()); let url = src.as_ref().and_then(|s| self.host.join(s)).map(|u| u.to_string()); let code = if src.is_some() { None } else { let t = d.text(i); Some(if module { t } else { later(&t, false) }) };
         let when = if late && !module || url.is_some() && n.attr("async").is_some() { 2 } else if module || url.is_some() && n.attr("defer").is_some() { if late { 2 } else { 1 } } else { 0 };
         let mut s = Script { id: i, module, when, state: if src.is_some() && url.is_none() { 3 } else if code.is_some() { 1 } else { 0 }, url, code }; if self.scripts.len() > 600 { return }
-        if let Some(u) = s.url.clone() { if module { self.need(&u) } else { net::script(self.host.tx.clone().unwrap(), u, self.host.url.clone()) } } else if module { let u = format!("{}#inline{}", self.host.url.split('#').next().unwrap(), i); let c = s.code.clone().unwrap_or_default(); self.scan(&u, &c); self.host.mods.insert(u.clone(), Some(c)); s.url = Some(u) }
+        if let Some(u) = s.url.clone() { if module { self.need(&u) } else { net::script(self.host.tx.clone().unwrap(), u, self.host.url.clone()) } } else if module { let u = format!("{}#inline{}", self.host.url.split('#').next().unwrap(), i); let c = s.code.clone().unwrap_or_default(); self.scan(&u, &c); self.host.mods.insert(u.clone(), Some(later(&c, true))); s.url = Some(u) }
         self.scripts.push(s)
     }
     fn need(&mut self, u: &str) { if !self.host.mods.contains_key(u) && self.wait.len() < 300 && self.wait.insert(u.into()) { net::module(self.host.tx.clone().unwrap(), u.into(), self.host.url.clone()) } }
     fn scan(&mut self, url: &str, src: &str) { H.with(|h| std::mem::swap(&mut self.host, &mut h.borrow_mut())); let v: Vec<String> = imports(src).iter().filter_map(|n| resolve(url, n)).collect(); H.with(|h| std::mem::swap(&mut self.host, &mut h.borrow_mut())); for u in v { self.need(&u) } }
     /// A script's text arrived (or didn't).
     pub fn got(&mut self, url: &str, t: Option<String>) {
-        if self.wait.remove(url) { if let Some(t) = &t { self.scan(url, t) } self.host.mods.insert(url.into(), t.clone()); }
-        for s in &mut self.scripts { if s.state == 0 && s.url.as_deref() == Some(url) && !s.module { match &t { Some(t) => { s.code = Some(t.clone()); s.state = 1 } None => s.state = 3 } } }
+        if self.wait.remove(url) { if let Some(t) = &t { self.scan(url, t) } self.host.mods.insert(url.into(), t.as_ref().map(|t| later(t, true))); }
+        for s in &mut self.scripts { if s.state == 0 && s.url.as_deref() == Some(url) && !s.module { match &t { Some(t) => { s.code = Some(later(t, false)); s.state = 1 } None => s.state = 3 } } }
     }
     /// Scripts that were added to the page by other scripts.
-    pub fn fresh(&mut self, d: &Dom) { for i in std::mem::take(&mut self.host.fresh) { self.add(d, i, true) } }
+    pub fn fresh(&mut self, d: &Dom) { for (id, u) in std::mem::take(&mut self.host.asked) { self.need(&u); self.mods.push((id, u)) } for i in std::mem::take(&mut self.host.fresh) { self.add(d, i, true) } }
     /// Which script may run next, if any: ones in order first, then those that wait for the page.
     fn pick(&self) -> Option<usize> {
         let ready = |s: &Script| s.state == 3 || if s.module { self.wait.is_empty() } else { s.state == 1 }; let open = |s: &Script| s.state != 2;
@@ -197,6 +205,7 @@ impl Js {
         if self.dead { return false }
         if self.stage == 0 && self.born.elapsed().as_millis() > 0 && self.scripts.iter().all(|s| s.when == 2 || s.state == 2) { self.stage = 1; self.with(b, 3.0, |c, w| { let r = w.get::<_, Function>("state").and_then(|f| f.call::<_, ()>(("interactive",))); Self::tell(c, w, "ready", r) }); return true }
         if self.stage == 1 && css_done && self.scripts.iter().all(|s| s.state == 2) { self.stage = 2; self.with(b, 3.0, |c, w| { let r = w.get::<_, Function>("state").and_then(|f| f.call::<_, ()>(("complete",))); Self::tell(c, w, "load", r) }); return true }
+        if self.wait.is_empty() && !self.mods.is_empty() { let v = std::mem::take(&mut self.mods); self.with(b, 5.0, |c, w| for (id, _) in &v { let r = w.get::<_, Function>("modReady").and_then(|f| f.call::<_, ()>((*id,))); Self::tell(c, w, "import", r) }); return true }
         let Some(i) = self.pick() else { return false }; let first = !self.scripts.iter().any(|s| s.state == 2); let s = &mut self.scripts[i]; let bad = s.state == 3 || s.module && s.url.as_ref().map_or(true, |u| matches!(self.host.mods.get(u), Some(None) | None)); s.state = 2; let (id, module, url, code) = (s.id, s.module, s.url.clone(), s.code.take()); let ext = url.is_some() && !url.as_ref().unwrap().contains("#inline"); let t0 = Instant::now();
         self.with(b, 5.0, |c, w| {
             if first { let r = w.get::<_, Function>("named").and_then(|f| f.call::<_, ()>(())); Self::tell(c, w, "named", r) }
@@ -220,4 +229,5 @@ impl Js {
         self.next = Some(Instant::now() + if n < 0.0 { Duration::from_secs(3600) } else { Duration::from_millis((n as u64).clamp(every, 3_600_000)) }); if n >= 0.0 { crate::ui::wake_in((n as u64).clamp(every, 60_000)) } true
     }
 }
+trait Pipe: Sized { fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R { f(self) } } impl Pipe for String {}
 impl Drop for Js { fn drop(&mut self) { self.w = None; self.ctx = None } }

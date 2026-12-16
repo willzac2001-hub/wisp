@@ -7,7 +7,7 @@ type Job = Box<dyn FnOnce() + Send>;
 struct Pool { q: Mutex<VecDeque<Job>>, cv: Condvar }
 static POOL: OnceLock<Arc<Pool>> = OnceLock::new();
 fn submit(front: bool, j: Job) {
-    let p = POOL.get_or_init(|| { let p = Arc::new(Pool { q: Mutex::new(VecDeque::new()), cv: Condvar::new() }); for _ in 0..6 { let p = p.clone(); let _ = std::thread::Builder::new().stack_size(4 << 20).spawn(move || loop { let j = { let mut q = p.q.lock().unwrap(); loop { if let Some(j) = q.pop_front() { break j } q = p.cv.wait(q).unwrap() } }; let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(j)); }); } p });
+    let p = POOL.get_or_init(|| { let p = Arc::new(Pool { q: Mutex::new(VecDeque::new()), cv: Condvar::new() }); for _ in 0..12 { let p = p.clone(); let _ = std::thread::Builder::new().stack_size(4 << 20).spawn(move || loop { let j = { let mut q = p.q.lock().unwrap(); loop { if let Some(j) = q.pop_front() { break j } q = p.cv.wait(q).unwrap() } }; let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(j)); }); } p });
     { let mut q = p.q.lock().unwrap(); if front { q.push_front(j) } else { q.push_back(j) } } p.cv.notify_one();
 }
 fn agent() -> &'static ureq::Agent {
@@ -17,7 +17,7 @@ fn agent() -> &'static ureq::Agent {
         let mut tls = ureq::tls::TlsConfig::builder();
         // Optional, for work networks: system/settings.txt can name an extra certificate file and a proxy.
         if let Some(f) = crate::settings::get("extra_ca") { if let Ok(b) = std::fs::read(if f.starts_with('/') { f.clone().into() } else { crate::files::home().join(f) }) { let mut v: Vec<ureq::tls::Certificate<'static>> = vec![]; for i in ureq::tls::parse_pem(&b).flatten() { if let ureq::tls::PemItem::Certificate(c) = i { v.push(c) } } tls = tls.root_certs(ureq::tls::RootCerts::from(v)) } }
-        let mut c = ureq::Agent::config_builder().tls_config(tls.build()).http_status_as_error(false).max_redirects(10).timeout_connect(Some(Duration::from_secs(12))).timeout_global(Some(Duration::from_secs(60))).user_agent(super::js::AGENT).accept_encoding("gzip, br");
+        let mut c = ureq::Agent::config_builder().tls_config(tls.build()).http_status_as_error(false).max_redirects(10).max_idle_connections(48).max_idle_connections_per_host(12).timeout_connect(Some(Duration::from_secs(12))).timeout_global(Some(Duration::from_secs(60))).user_agent(super::js::AGENT).accept_encoding("gzip, br");
         if let Some(p) = crate::settings::get("proxy") { c = c.proxy(ureq::Proxy::new(&p).ok()) }
         c.build().new_agent()
     })

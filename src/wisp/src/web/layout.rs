@@ -24,7 +24,7 @@ impl<'a> Page<'a> {
     pub fn new(d: &'a Dom, sheet: &'a Sheet, vw: f32, vh: f32, images: &'a super::net::Images, vals: &'a HashMap<Id, String>) -> (Page<'a>, usize) {
         let mut p = Page { d, sheet, vw, vh, b: vec![], images, vals, rem: 16.0, seen: HashMap::new(), measuring: false, depth: 0, counts: vec![], bodybg: 0, svgs: HashMap::new() };
         let html = d.find("html").unwrap_or(0); let root = Style::root(); let cx = Ctx { d, vw, vh };
-        let mut st = sheet.style(&cx, html, &root, 16.0, 0).unwrap_or(root); p.rem = st.size; if matches!(st.disp, Disp::None | Disp::Inline) { st.disp = Disp::Block } p.bodybg = st.bg;
+        sheet.begin(); let mut st = sheet.style(&cx, html, &root, 16.0, 0).unwrap_or(root); p.rem = st.size; if matches!(st.disp, Disp::None | Disp::Inline) { st.disp = Disp::Block } p.bodybg = st.bg;
         let r = p.new_box(html, Rc::new(st), Kind::Block); let kids = p.kids(html, &p.b[r].st.clone()); if p.bodybg >> 24 == 0 { if let Some(k) = kids.iter().find(|k| p.b[**k].node != NONE && d.n[p.b[**k].node as usize].is("body")) { p.bodybg = p.b[*k].st.bg } } p.finish(r, kids);
         p.lay(r, vw, Some(vh), Opt { fw: Some(vw), ..Default::default() }, &mut Floats::default(), 0.0, 0.0); p.b[r].h = p.b[r].h.max(vh);
         let h = p.b[r].h; p.place(r, 0.0, 0.0, (0.0, 0.0, vw, h), false); (p, r)

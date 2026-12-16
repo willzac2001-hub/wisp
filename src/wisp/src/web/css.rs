@@ -84,9 +84,26 @@ impl Dom {
 
 // ------------------------------------------------------------ stylesheets
 pub type Decls = Vec<(Rc<str>, Rc<str>)>;
-pub struct Rule { sel: Sel, norm: Rc<Decls>, imp: Rc<Decls>, ua: bool }
+#[derive(Clone)]
+pub struct Rule { sel: Rc<Sel>, norm: Rc<Decls>, imp: Rc<Decls>, ua: bool }
+type Bits = [u64; 4];
+/// A rule, and up to four names its selector needs among the element's ancestors (as bit numbers).
+#[derive(Clone, Copy)]
+struct Ent { rule: u32, need: [u8; 4], n: u8 }
+/// Rules filed under the id, class, tag or attribute an element must have for them to apply.
 #[derive(Default)]
-pub struct Sheet { pub rules: Vec<Rule>, by_id: HashMap<LocalName, Vec<u32>>, by_cls: HashMap<LocalName, Vec<u32>>, by_tag: HashMap<LocalName, Vec<u32>>, other: Vec<u32>, pub has_pseudo: bool, /** some rule targets SVG shapes by tag name */ pub styles_svg: bool }
+struct Index { id: HashMap<LocalName, Vec<Ent>>, cls: HashMap<LocalName, Vec<Ent>>, tag: HashMap<LocalName, Vec<Ent>>, attr: HashMap<LocalName, Vec<Ent>>, other: Vec<Ent> }
+fn bit(n: &LocalName, kind: u64) -> u8 { ((n.get_hash() as u64 ^ kind).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8 }
+fn names(c: &Comp, o: &mut Vec<u8>) { if let Some(t) = &c.id { o.push(bit(t, 1)) } for t in &c.cls { o.push(bit(t, 2)) } if let Some(t) = &c.tag { o.push(bit(t, 3)) } for p in &c.ps { if let Ps::Is(v) | Ps::Where(v) = p { if v.len() == 1 { names(&v[0].parts[0].0, o) } } } }
+impl Index {
+    /// File a rule under its key part. False if there's nothing to file it under.
+    fn file(&mut self, c: &Comp, e: Ent) -> bool {
+        if let Some(d) = &c.id { self.id.entry(d.clone()).or_default().push(e) } else if let Some(d) = c.cls.first() { self.cls.entry(d.clone()).or_default().push(e) } else if let Some(d) = &c.tag { self.tag.entry(d.clone()).or_default().push(e) } else if let Some(d) = c.attrs.first() { self.attr.entry(d.0.clone()).or_default().push(e) }
+        else { for p in &c.ps { if let Ps::Is(v) | Ps::Where(v) = p { let keyed = |c: &Comp| c.id.is_some() || !c.cls.is_empty() || c.tag.is_some() || !c.attrs.is_empty(); if !v.is_empty() && v.iter().all(|s| keyed(&s.parts[0].0)) { for s in v { self.file(&s.parts[0].0, e); } return true } } } return false } true
+    }
+}
+#[derive(Default)]
+pub struct Sheet { pub rules: Vec<Rule>, /** rules for elements, ::before and ::after */ idx: [Index; 3], /** what each element's ancestors are called, for ruling rules out quickly */ above: std::cell::RefCell<HashMap<Id, Bits>>, pub has_pseudo: bool, /** some rule targets SVG shapes by tag name */ pub styles_svg: bool }
 pub fn media(q: &str, vw: f32, vh: f32) -> bool {
     split(q, ',').iter().any(|q| { let q = q.trim().to_lowercase(); let (neg, q) = match q.strip_prefix("not ") { Some(r) => (true, r.to_string()), None => (false, q.strip_prefix("only ").unwrap_or(&q).to_string()) };
         let r = q.split(" and ").all(|p| { let p = p.trim(); if p.contains(" or ") { return p.split(" or ").any(|x| media(x.trim(), vw, vh)) } if !p.starts_with('(') { return matches!(p, "all" | "screen" | "") } let p = p.trim_matches(|c| c == '(' || c == ')').trim(); let px = |s: &str| { let s = s.trim(); Len::parse(s).map(|l| l.px(&Env { em: 16.0, rem: 16.0, vw, vh }, 0.0)).unwrap_or(0.0) };
@@ -99,6 +116,11 @@ pub fn strip(s: &str) -> String { let mut o = String::with_capacity(s.len()); le
 fn close(b: &[u8], mut i: usize) -> usize { let mut d = 1; let mut q = 0u8; while i < b.len() { let c = b[i]; if q != 0 { if c == b'\\' { i += 1 } else if c == q || c == b'\n' { q = 0 } } else { match c { b'"' | b'\'' => q = c, b'\\' => i += 1, b'{' => d += 1, b'}' => { d -= 1; if d == 0 { return i } } _ => {} } } i += 1 } b.len() }
 pub fn decls(s: &str, norm: &mut Decls, imp: &mut Decls) { for d in split(s, ';') { let Some((k, v)) = d.split_once(':') else { continue }; let k = k.trim(); let mut v = v.trim(); if k.is_empty() || v.is_empty() || k.contains(['{', ' ', '\n']) { continue } let mut im = false; if let Some(i) = v.rfind('!') { if v[i + 1..].trim().eq_ignore_ascii_case("important") { im = true; v = v[..i].trim() } } let k = if k.starts_with("--") { k.to_string() } else { k.to_ascii_lowercase() }; if im { &mut *imp } else { &mut *norm }.push((k.as_str().into(), v.into())) } }
 impl Sheet {
+    /// Add a sheet that has been read before, without reading its text again.
+    pub fn join(&mut self, o: &Sheet) {
+let at = self.rules.len() as u32; let up = |e: &Ent| Ent { rule: e.rule + at, ..*e }; let mv = |a: &mut HashMap<LocalName, Vec<Ent>>, b: &HashMap<LocalName, Vec<Ent>>| for (k, v) in b { a.entry(k.clone()).or_default().extend(v.iter().map(up)) };
+        for (a, b) in self.idx.iter_mut().zip(&o.idx) { mv(&mut a.id, &b.id); mv(&mut a.cls, &b.cls); mv(&mut a.tag, &b.tag); mv(&mut a.attr, &b.attr); a.other.extend(b.other.iter().map(up)) } self.rules.extend(o.rules.iter().cloned()); self.has_pseudo |= o.has_pseudo; self.styles_svg |= o.styles_svg;
+    }
     /// Returns addresses of any @import-ed sheets.
     pub fn add(&mut self, css: &str, vw: f32, vh: f32, ua: bool) -> Vec<String> { let t = strip(css); let mut im = vec![]; self.block(&t, "", vw, vh, ua, &mut im, 0); im }
     fn block(&mut self, t: &str, parent: &str, vw: f32, vh: f32, ua: bool, im: &mut Vec<String>, depth: u8) {
@@ -117,13 +139,20 @@ impl Sheet {
     }
     fn push(&mut self, sels: &str, n: Decls, m: Decls, ua: bool) {
         if n.is_empty() && m.is_empty() { return } let (n, m) = (Rc::new(n), Rc::new(m));
-        for s in split(sels, ',') { let Some(s) = sel(s) else { continue }; if s.pseudo != 0 { self.has_pseudo = true } if s.parts[0].0.tag.as_ref().map_or(false, |t| matches!(&**t, "path" | "circle" | "g" | "rect" | "polygon")) { self.styles_svg = true } let i = self.rules.len() as u32; let c = &s.parts[0].0;
-            if let Some(d) = &c.id { self.by_id.entry(d.clone()).or_default().push(i) } else if let Some(d) = c.cls.first() { self.by_cls.entry(d.clone()).or_default().push(i) } else if let Some(d) = &c.tag { self.by_tag.entry(d.clone()).or_default().push(i) } else { self.other.push(i) }
-            self.rules.push(Rule { sel: s, norm: n.clone(), imp: m.clone(), ua }) }
+        for s in split(sels, ',') { let Some(s) = sel(s) else { continue }; if s.pseudo != 0 { self.has_pseudo = true } if s.parts[0].0.tag.as_ref().map_or(false, |t| matches!(&**t, "path" | "circle" | "g" | "rect" | "polygon")) { self.styles_svg = true } let mut need = vec![]; for k in 0..s.parts.len() - 1 { if matches!(s.parts[k].1, ' ' | '>') { names(&s.parts[k + 1].0, &mut need) } } need.sort_unstable(); need.dedup(); let mut e = Ent { rule: self.rules.len() as u32, need: [0; 4], n: need.len().min(4) as u8 }; for (a, b) in e.need.iter_mut().zip(&need) { *a = *b }
+            let x = &mut self.idx[(s.pseudo as usize).min(2)]; if !x.file(&s.parts[0].0, e) { x.other.push(e) }
+            self.rules.push(Rule { sel: Rc::new(s), norm: n.clone(), imp: m.clone(), ua }) }
+    }
+    /// Forget what's known about ancestors; call before styling a page that may have changed.
+    pub fn begin(&self) { self.above.borrow_mut().clear() }
+    fn above(&self, d: &Dom, i: Id) -> Bits {
+        if i == NONE { return [0; 4] } if let Some(b) = self.above.borrow().get(&i) { return *b } let n = &d.n[i as usize]; let mut b = self.above(d, n.up);
+        let mut set = |k: u8| b[(k >> 6) as usize] |= 1 << (k & 63); if n.elem() { set(bit(&n.tag, 3)); if let Some(t) = &n.id { set(bit(t, 1)) } for c in &n.classes { set(bit(c, 2)) } } self.above.borrow_mut().insert(i, b); b
     }
     fn gather(&self, d: &Dom, i: Id, pseudo: u8, out: &mut Vec<(bool, u32, u32)>) {
-        let n = &d.n[i as usize]; let mut test = |v: &Vec<u32>| for r in v { let r0 = &self.rules[*r as usize]; if r0.sel.pseudo == pseudo && d.matches(i, &r0.sel) { out.push((!r0.ua, r0.sel.spec, *r)) } };
-        if let Some(v) = n.id.as_ref().and_then(|k| self.by_id.get(k)) { test(v) } for c in &n.classes { if let Some(v) = self.by_cls.get(c) { test(v) } } if let Some(v) = self.by_tag.get(&n.tag) { test(v) } test(&self.other); out.sort_unstable(); out.dedup();
+        let n = &d.n[i as usize]; let above = self.above(d, n.up); let has = |b: u8| above[(b >> 6) as usize] >> (b & 63) & 1 != 0; let x = &self.idx[pseudo as usize];
+        let mut test = |v: &Vec<Ent>| for e in v { if !e.need[..e.n as usize].iter().all(|b| has(*b)) { continue } let r0 = &self.rules[e.rule as usize]; if d.matches(i, &r0.sel) { out.push((!r0.ua, r0.sel.spec, e.rule)) } };
+        if let Some(v) = n.id.as_ref().and_then(|k| x.id.get(k)) { test(v) } for c in &n.classes { if let Some(v) = x.cls.get(c) { test(v) } } if let Some(v) = x.tag.get(&n.tag) { test(v) } if !x.attr.is_empty() { for a in &n.attrs { if let Some(v) = x.attr.get(&a.0) { test(v) } } } test(&x.other); out.sort_unstable(); out.dedup();
     }
     pub fn style(&self, cx: &Ctx, i: Id, up: &Style, rem: f32, pseudo: u8) -> Option<Style> {
         let mut m = vec![]; self.gather(cx.d, i, pseudo, &mut m); if pseudo != 0 && m.is_empty() { return None }

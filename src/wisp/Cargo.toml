@@ -16,8 +16,9 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 libc = "0.2"
 encoding_rs = "0.8"
 url = "2"
-rquickjs = { version = "0.15.0", default-features = false, features = ["loader"] }
+rquickjs = { version = "0.15", default-features = false, features = ["loader", "rust-alloc"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+mimalloc = { version = "0.1.52", default-features = false }
 
 [profile.release]
 opt-level = 3
