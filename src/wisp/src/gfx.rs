@@ -204,6 +204,8 @@ impl Fonts {
 }
 pub fn advance(ch: char, f: Font) -> f32 { FONTS.with(|t| t.borrow_mut().advance(fid(f), ch)) * f.size }
 pub fn width(s: &str, f: Font) -> f32 { FONTS.with(|t| { let mut t = t.borrow_mut(); let id = fid(f); s.chars().map(|c| t.advance(id, c)).sum::<f32>() }) * f.size }
+/// The outline of a character in font units; returns the scale to pixels and how far it leans.
+pub fn outline(ch: char, f: Font, o: &mut dyn ttf_parser::OutlineBuilder) -> (f32, f32) { FONTS.with(|t| { let mut t = t.borrow_mut(); let (fi, g) = t.find(fid(f), ch); let face = t.face(fi); face.outline_glyph(g, o); (f.size / face.units_per_em() as f32, if f.italic && (f.face == MONO || fi == FALLBACK) { 0.2 } else { 0.0 }) }) }
 /// (ascent, descent) in pixels, both positive.
 pub fn metrics(f: Font) -> (f32, f32) {
     FONTS.with(|t| { let mut t = t.borrow_mut(); let face = t.face(fid(f) as usize); let u = face.units_per_em() as f32; (face.ascender() as f32 / u * f.size, -face.descender() as f32 / u * f.size) })

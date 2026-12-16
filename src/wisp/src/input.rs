@@ -111,7 +111,7 @@ impl Input {
     fn keydown(&mut self, c: u16, v: i32, out: &mut Vec<Event>) {
         let d = v != 0; if d && !matches!(c, 29 | 42 | 54 | 56 | 97 | 100 | 125) { self.last_key = now() } let c = if c == 58 { match opt("caps", 0) { 1 => 29, 2 => 1, _ => 58 } } else { c };
         match c { 42 => return self.shift[0] = d, 54 => return self.shift[1] = d, 29 | 97 => return self.ctrl = d, 56 => return self.alt = d, 100 => return self.altgr = d, 58 => { if v == 1 { self.caps = !self.caps; for x in self.devs.values() { let e = libc::input_event { time: libc::timeval { tv_sec: 0, tv_usec: 0 }, type_: 0x11, code: 1, value: self.caps as i32 }; unsafe { libc::write(x.fd, &e as *const _ as _, std::mem::size_of_val(&e)); } } } return } _ => {} }
-        if !d { return } let shift = self.shift[0] || self.shift[1];
+        if !d { out.push(Event::KeyUp(if c == 96 { key::ENTER } else { c })); return } let shift = self.shift[0] || self.shift[1];
         let us = crate::settings::num("keyboard") == Some(1); let ch = keymap(c, shift, self.altgr && !us, us).map(|ch| if self.caps && ch.is_alphabetic() { if shift { ch.to_lowercase().next().unwrap() } else { ch.to_uppercase().next().unwrap() } } else { ch });
         let code = if c == 96 { key::ENTER } else { c };
         out.push(Event::Key(Key { code, ch, ctrl: self.ctrl, shift, alt: self.alt }))

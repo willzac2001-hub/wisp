@@ -386,7 +386,7 @@ impl Writer {
         let mut err = |e: String| if let Modal::Name { err, .. } = &mut self.modal { *err = e };
         if name.is_empty() { return err("Type a name first".into()) }
         let name = if name.to_lowercase().ends_with(".docx") || name.to_lowercase().ends_with(".txt") { name } else { name + ".docx" };
-        let places = crate::files::places(); let Some(d) = places.get(place) else { return }; let p = d.path.join(&name);
+        let places = crate::files::stores(); let Some(d) = places.get(place) else { return }; let p = d.path.join(&name);
         if p.exists() && self.path.as_ref() != Some(&p) { return err(format!("“{name}” already exists. Pick another name.")) }
         match self.write_to(&p) { Ok(()) => { self.modal = Modal::None; cx.toast(format!("Saved to {}", d.name)); if close { cx.cmds.push(Cmd::ForceClose) } } Err(e) => if let Modal::Name { err, .. } = &mut self.modal { *err = e } }
     }
@@ -541,7 +541,7 @@ impl Writer {
             Modal::Unsaved => { c.text(x as f32, m.y as f32 + sf(44.0), "Save your changes?", ui(19.0).b(), col::ink()); c.text(x as f32, m.y as f32 + sf(78.0), "Anything you don't save will be lost.", ui(14.0), col::soft());
                 for (i, (t, w, p)) in [("Save", 100, true), ("Don't save", 120, false), ("Cancel", 100, false)].into_iter().enumerate() { let r = Rect::new(x + s([0, 110, 240][i]), m.y + s(176), s(w), s(38)); button(c, cx, r, t, p); self.hits.add(r, Act::Modal(i as u8)) } }
             Modal::Name { f, place, err, .. } => { c.text(x as f32, m.y as f32 + sf(40.0), "Save as", ui(19.0).b(), col::ink()); let r = Rect::new(x, m.y + s(58), m.w - s(48), s(38)); c.boxed(r, s(6), s(1), col::acc(), col::paper()); f.draw(c, r, ui(15.0), true, "Name", cx.blink); self.hits.add(r, Act::NameField);
-                let mut xx = x; for (i, p) in crate::files::places().iter().enumerate().take(3) { let w = (width(&p.name, ui(13.0)) as i32 + s(24)).min(s(180)); let r = Rect::new(xx, m.y + s(108), w, s(30)); c.boxed(r, s(15), s(1), if i == *place { col::acc() } else { col::line() }, if i == *place { col::acc_soft() } else { col::paper() }); c.text_fit(r.x as f32 + sf(12.0), mid(r, ui(13.0)), &p.name, ui(13.0), col::ink(), w as f32 - sf(24.0)); self.hits.add(r, Act::Place(i)); xx += w + s(8) }
+                let mut xx = x; for (i, p) in crate::files::stores().iter().enumerate().take(3) { let w = (width(&p.name, ui(13.0)) as i32 + s(24)).min(s(180)); let r = Rect::new(xx, m.y + s(108), w, s(30)); c.boxed(r, s(15), s(1), if i == *place { col::acc() } else { col::line() }, if i == *place { col::acc_soft() } else { col::paper() }); c.text_fit(r.x as f32 + sf(12.0), mid(r, ui(13.0)), &p.name, ui(13.0), col::ink(), w as f32 - sf(24.0)); self.hits.add(r, Act::Place(i)); xx += w + s(8) }
                 c.text_fit(x as f32, m.y as f32 + sf(160.0), err, ui(13.0), col::bad(), m.w as f32 - sf(48.0));
                 let r = Rect::new(x, m.y + s(176), s(100), s(38)); button(c, cx, r, "Save", true); self.hits.add(r, Act::Modal(0)); let r = Rect::new(x + s(110), m.y + s(176), s(100), s(38)); button(c, cx, r, "Cancel", false); self.hits.add(r, Act::Modal(2)) }
             Modal::None => {}
@@ -569,11 +569,12 @@ impl App for Writer {
     fn background(&mut self, cx: &mut Cx) { let n = crate::settings::num("autosave").unwrap_or(0); if !self.dirty || n == 0 { if !self.dirty { self.saved_at = std::time::Instant::now() } return } if self.saved_at.elapsed().as_secs() as i64 >= n { self.saved_at = std::time::Instant::now(); if let Some(p) = self.path.clone() { if let Err(e) = self.write_to(&p) { cx.toast(format!("Autosave didn't work: {e}")) } } } }
     fn is_file(&self, p: &Path) -> bool { self.path.as_deref() == Some(p) }
     fn closing(&mut self, _: &mut Cx) -> bool { if self.dirty { self.modal = Modal::Unsaved; false } else { true } }
+    fn unsaved(&self) -> bool { self.dirty }
     fn emergency_save(&mut self) {
         if !self.dirty { return }
         // Never overwrite the original: keep an unsaved copy beside the other documents.
         let n = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy().to_string());
-        if let (Some(d), Ok(b)) = (crate::files::places().first(), self.doc.save()) { for i in 1..100 { let p = d.path.join(if i == 1 { format!("{n} (unsaved copy).docx") } else { format!("{n} (unsaved copy {i}).docx") }); if !p.exists() { let _ = crate::files::write_safe(&p, &b); break } } }
+        if let (Some(d), Ok(b)) = (crate::files::stores().first(), self.doc.save()) { for i in 1..100 { let p = d.path.join(if i == 1 { format!("{n} (unsaved copy).docx") } else { format!("{n} (unsaved copy {i}).docx") }); if !p.exists() { let _ = crate::files::write_safe(&p, &b); break } } }
     }
     fn draw(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
         self.view = Rect::new(a.x, a.y + s(46), a.w, a.h - s(46) - s(26)); self.hits.clear(); self.hits.add(self.view, Act::Page);

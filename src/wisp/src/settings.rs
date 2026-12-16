@@ -9,7 +9,10 @@ fn file() -> std::path::PathBuf { crate::files::home().join("system/settings.txt
 pub fn load() { if let Ok(t) = std::fs::read_to_string(file()) { *STORE.lock().unwrap() = t.lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect() } }
 pub fn get(k: &str) -> Option<String> { STORE.lock().unwrap().get(k).cloned() }
 pub fn num(k: &str) -> Option<i64> { get(k)?.parse().ok() }
-pub fn put(k: &str, v: &str) { let t: String = { let mut s = STORE.lock().unwrap(); s.insert(k.into(), v.into()); s.iter().map(|(a, b)| format!("{a}={b}\n")).collect() }; let _ = crate::files::write_safe(&file(), t.as_bytes()); }
+static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn put(k: &str, v: &str) { STORE.lock().unwrap().insert(k.into(), v.into()); flush(true) }
+/// Write the settings out. If the stick is unplugged they wait in memory until it's back.
+pub fn flush(force: bool) { use std::sync::atomic::Ordering::Relaxed; if !UNSAVED.swap(false, Relaxed) && !force { return } let t: String = STORE.lock().unwrap().iter().map(|(a, b)| format!("{a}={b}\n")).collect(); if crate::files::write_safe(&file(), t.as_bytes()).is_err() { UNSAVED.store(true, Relaxed) } }
 
 // ------------------------------------------------------------ Wi-Fi, by talking to wpa_supplicant's control socket
 pub fn wifi_dev() -> Option<String> { std::fs::read_dir("/sys/class/net").ok()?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| std::path::Path::new(&format!("/run/wpa/{n}")).exists()) }
@@ -72,6 +75,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 4, title: "Save automatically", key: "autosave", def: 0, vals: &[("Off", 0), ("Every minute", 60), ("Every 5 minutes", 300)], note: "Works once a document has a name. It saves over the same file." },
     Opt { page: 4, title: "Zoom when a document opens", key: "doc_zoom", def: 100, vals: &[("80%", 80), ("100%", 100), ("125%", 125), ("150%", 150)], note: "" },
     Opt { page: 5, title: "Search with", key: "search", def: 0, vals: &[("DuckDuckGo", 0), ("Mojeek", 1), ("Wikipedia", 2)], note: "" },
+    Opt { page: 5, title: "Run JavaScript", key: "web_js", def: 1, vals: ONOFF, note: "Many sites need it. Without it pages load faster. The JS button switches it for one site." },
     Opt { page: 5, title: "Load pictures", key: "web_pics", def: 1, vals: ONOFF, note: "Turning this off saves data and makes pages load faster." },
     Opt { page: 5, title: "Page size", key: "web_zoom", def: 100, vals: &[("90%", 90), ("100%", 100), ("110%", 110), ("125%", 125), ("150%", 150)], note: "Used for newly opened pages." },
     Opt { page: 5, title: "Always use the simple reading view", key: "web_simple", def: 0, vals: ONOFF, note: "" },

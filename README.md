@@ -1,6 +1,8 @@
 # Wisp source
 - `src/wisp/src/` the desktop, editor and browser: one Rust program that draws straight to the screen
   - `docx.rs` reads/writes Word files, `writer.rs` the editor, `browser.rs` + `web/` the browser and its engine
+  - `web/js.rs`, `web/prelude.js`, `web/canvas.rs` JavaScript (QuickJS), what pages expect to find, and `<canvas>`
+  - `apps.rs` the Apps folder
   - `desktop.rs`, `files.rs`, `settings.rs`, `input.rs`, `gfx.rs`, `ui.rs`, `main.rs` the rest
 - `src/system/` start-up scripts, boot menu, driver list
 - `./fetch.sh` once, then `./build-os.sh` makes `build/latest/wisp.img`

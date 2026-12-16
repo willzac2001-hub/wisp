@@ -14,17 +14,29 @@ USING IT
   Ctrl+Alt+T           terminal         Ctrl+Shift+Esc performance    F12 show drawing times
   In documents: Ctrl+S save, Ctrl+Z undo, Ctrl+B/I/U, Ctrl+F find, Ctrl+Enter new page.
                 Type "- " or "1. " at the start of a line to begin a list.
-  In the browser: Ctrl+L address, Ctrl+F find, Ctrl + or - zoom, book button = simple view.
+  In the browser: Ctrl+L address, Ctrl+F find, Ctrl + or - zoom, book button = simple view,
+                  JS button = JavaScript on or off for this site.
   Terminal: type help. To update: update   (first time: update from yourname/wisp)
   Wi-Fi: click "Offline" at the bottom right.
 
+APPS
+  Web apps and games: an HTML file, or a folder or zip with an index.html in it.
+  Programs: self-contained ("static" or "musl") 64-bit Linux programs. They run in a window
+  with full control of this PC, so only add ones you trust.
+  In Files, pick one and choose "Add to Apps". Or in the Terminal: apps add FILE
+  Windows programs, Steam and ordinary Linux desktop apps don't work.
+
+IF THE STICK COMES OUT
+  Wisp carries on, and tells you. Plug it back in and saving works again by itself.
+  Don't pull it out while something is being saved.
+
 YOUR FILES
-  They are in the Documents folder on this stick, so Windows and Mac can open them too.
+  They are in the Documents and Apps folders on this stick, so Windows and Mac can open them too.
   Wi-Fi passwords are stored unencrypted in system\wifi.conf. Don't lend the stick to strangers.
 
 LICENCES
   Wisp's own code is yours. It includes: the Linux kernel 6.12, firmware, shim and GRUB from
-  Debian 13; BusyBox, wpa_supplicant, OpenSSL and musl from Alpine Linux; Liberation, Carlito,
+  Debian 13; the QuickJS JavaScript engine (MIT); BusyBox, wpa_supplicant, OpenSSL and musl from Alpine Linux; Liberation, Carlito,
   Caladea and DejaVu fonts; and Rust libraries under MIT/Apache/BSD/MPL licences. The kernel,
   GRUB and BusyBox are GPL: if you give Wisp to others, also point them to the source code at
   https://sources.debian.org and https://git.alpinelinux.org

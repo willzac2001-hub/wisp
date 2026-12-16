@@ -21,13 +21,19 @@ pub mod key {
 pub struct Key { pub code: u16, pub ch: Option<char>, pub ctrl: bool, pub shift: bool, pub alt: bool }
 impl Key { pub fn is(&self, c: char) -> bool { self.ctrl && !self.alt && self.ch.map_or(false, |x| x.to_ascii_lowercase() == c) } }
 #[derive(Clone, Copy, Debug)]
-pub enum Event { Key(Key), Down { x: i32, y: i32, right: bool, clicks: u8, shift: bool }, Move { x: i32, y: i32, drag: bool }, Up { x: i32, y: i32 }, Wheel { x: i32, y: i32, dy: i32 }, Tick }
+pub enum Event { Key(Key), /** a key was let go (its Linux code) */ KeyUp(u16), Down { x: i32, y: i32, right: bool, clicks: u8, shift: bool }, Move { x: i32, y: i32, drag: bool }, Up { x: i32, y: i32 }, Wheel { x: i32, y: i32, dy: i32 }, Tick }
 
 pub type Rich = Vec<Vec<(char, crate::docx::Props)>>;
-pub enum Cmd { SetPage(usize), Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
+pub enum Cmd { SetPage(usize), Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), /** an HTML app, shown without the browser's buttons */ AppPage(PathBuf), Program(PathBuf), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
 /// Wakes the main loop from a background thread.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 pub fn set_wake(fd: i32) { WAKE.store(fd, Relaxed) }
+/// Wake the main loop again after a while (for timers in web pages).
+pub fn wake_in(ms: u64) {
+    use std::sync::{Condvar, Mutex, OnceLock}; use std::time::{Duration, Instant}; static S: OnceLock<(Mutex<Option<Instant>>, Condvar)> = OnceLock::new();
+    let s = S.get_or_init(|| { std::thread::spawn(|| { while S.get().is_none() { std::thread::yield_now() } let (m, c) = S.get().unwrap(); let mut g = m.lock().unwrap(); loop { match *g { None => g = c.wait(g).unwrap(), Some(t) => { let n = Instant::now(); if n >= t { *g = None; wake() } else { g = c.wait_timeout(g, t - n).unwrap().0 } } } } }); (Mutex::new(None), Condvar::new()) });
+    let t = Instant::now() + Duration::from_millis(ms); let mut g = s.0.lock().unwrap(); if g.map_or(true, |o| t < o) { *g = Some(t); s.1.notify_one() }
+}
 pub fn wake() { let fd = WAKE.load(Relaxed); if fd >= 0 { unsafe { libc::write(fd, b"x".as_ptr() as _, 1); } } }
 
 pub struct Cx { pub clip: String, pub rich: Option<(String, usize, Rich)>, pub cmds: Vec<Cmd>, pub mouse: (i32, i32), pub cursor: Cursor, pub blink: bool }
@@ -51,10 +57,12 @@ pub trait App {
     fn raw_keys(&self) -> bool { false }
     /// Called on power-off so nothing typed is lost.
     fn emergency_save(&mut self) {}
+    /// Holds changes that aren't on the stick yet.
+    fn unsaved(&self) -> bool { false }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock }
+pub enum Icon { Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock, Apps }
 pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
     let (x, y, w) = (r.x as f32, r.y as f32, r.w.min(r.h) as f32); let x = x + (r.w as f32 - w) / 2.0; let y = y + (r.h as f32 - w) / 2.0;
     let t = (w / 11.0).max(1.2);
@@ -92,6 +100,7 @@ pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
         Icon::Reader => { l(0.5, 0.2, 0.5, 0.88); l(0.5, 0.2, 0.1, 0.12); l(0.1, 0.12, 0.1, 0.8); l(0.1, 0.8, 0.5, 0.88); l(0.5, 0.2, 0.9, 0.12); l(0.9, 0.12, 0.9, 0.8); l(0.9, 0.8, 0.5, 0.88) }
         Icon::Pad => { l(0.1, 0.15, 0.9, 0.15); l(0.9, 0.15, 0.9, 0.85); l(0.9, 0.85, 0.1, 0.85); l(0.1, 0.85, 0.1, 0.15); l(0.1, 0.62, 0.9, 0.62); l(0.5, 0.62, 0.5, 0.85) }
         Icon::Keys => { l(0.05, 0.25, 0.95, 0.25); l(0.95, 0.25, 0.95, 0.75); l(0.95, 0.75, 0.05, 0.75); l(0.05, 0.75, 0.05, 0.25); for x in [0.22, 0.4, 0.58, 0.76] { l(x, 0.41, x + 0.03, 0.41) } l(0.3, 0.6, 0.7, 0.6) }
+        Icon::Apps => { for (a, b) in [(0.08, 0.08), (0.56, 0.08), (0.08, 0.56), (0.56, 0.56)] { l(a, b, a + 0.36, b); l(a + 0.36, b, a + 0.36, b + 0.36); l(a + 0.36, b + 0.36, a, b + 0.36); l(a, b + 0.36, a, b) } }
         Icon::Clock => { circ(&mut l, 0.5, 0.5, 0.4, 0.0, 2.0 * PI); l(0.5, 0.24, 0.5, 0.5); l(0.5, 0.5, 0.68, 0.6) }
         Icon::Term => { l(0.06, 0.14, 0.94, 0.14); l(0.94, 0.14, 0.94, 0.86); l(0.94, 0.86, 0.06, 0.86); l(0.06, 0.86, 0.06, 0.14); l(0.22, 0.34, 0.4, 0.5); l(0.4, 0.5, 0.22, 0.66); l(0.48, 0.68, 0.72, 0.68) }
         Icon::Gauge => { circ(&mut l, 0.5, 0.58, 0.42, -PI * 1.1, PI * 0.1); l(0.5, 0.58, 0.72, 0.34); l(0.3, 0.86, 0.7, 0.86) }

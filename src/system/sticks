@@ -1,7 +1,23 @@
 #!/bin/sh
-# Shows other USB sticks under /media while they are plugged in.
-us=$(cat /run/stick)
+# Looks after USB sticks: notices if Wisp's own stick is pulled out and reconnects it when it comes
+# back, and shows other sticks under /media while they are plugged in.
+us=$(cat /run/stick); id=$(blkid "/dev/$us" 2>/dev/null | sed -n 's/.* UUID="\([^"]*\)".*/\1/p')
 while :; do
+  if [ -n "$id" ] && { [ -e /run/stick.gone ] || [ ! -e "/sys/class/block/$us" ]; }; then
+    if [ ! -e /run/stick.gone ]; then
+      # Put an empty, read-only folder in its place, so nothing can be "saved" where it would be lost.
+      : > /run/stick.gone; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; umount -l /usb; mount -t tmpfs -o ro,size=4k none /usb
+    fi
+    d=$(blkid 2>/dev/null | grep "UUID=\"$id\"" | head -n1 | cut -d: -f1)
+    if [ -n "$d" ]; then
+      umount -l /usb
+      if mount -t vfat -o rw,noatime,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb; then
+        us=${d#/dev/}; echo "$us" > /run/stick; pack=$(cat /run/pack 2>/dev/null)
+        [ -f "$pack" ] && mount -t squashfs -o loop,ro "$pack" /drv && mount --bind /drv/modules /lib/modules && mount --bind /drv/firmware /lib/firmware
+        rm -f /run/stick.gone
+      else mount -t tmpfs -o ro,size=4k none /usb; fi
+    fi
+  fi
   for b in /sys/class/block/sd* /sys/class/block/mmcblk*; do
     [ -e "$b" ] || continue; n=${b##*/}; [ "$n" = "$us" ] && continue
     case "$us" in "$n"*) continue;; esac
@@ -12,5 +28,5 @@ while :; do
     if mount -t $t -o rw,noatime,flush "/dev/$n" "$m" 2>/dev/null || mount -t $t -o rw,noatime "/dev/$n" "$m"; then echo "$m" > "/run/st.$n"; else rmdir "$m"; : > "/run/st.$n"; fi
   done
   for f in /run/st.*; do [ -e "$f" ] || continue; n=${f#/run/st.}; [ -e "/sys/class/block/$n" ] && continue; m=$(cat "$f"); [ -n "$m" ] && umount -l "$m" && rmdir "$m"; rm -f "$f"; done
-  sleep 2
+  sleep 1
 done

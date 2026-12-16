@@ -51,6 +51,7 @@ fi
 
 # Network and extra drivers come from the driver pack, after the screen is up.
 pack=/usb/wisp/drivers.sfs; case "$opt" in *wisp.old*) [ -f /usb/wisp/old/drivers.sfs ] && pack=/usb/wisp/old/drivers.sfs;; esac
+echo $pack > /run/pack
 (
   if [ -f $pack ] && mount -t squashfs -o loop,ro $pack /drv; then
     mount --bind /drv/modules /lib/modules; mount --bind /drv/firmware /lib/firmware; load

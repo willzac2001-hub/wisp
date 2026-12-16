@@ -10,13 +10,52 @@ impl Node {
     pub fn is(&self, t: &str) -> bool { &*self.tag == t }
     pub fn elem(&self) -> bool { self.text.is_none() && !self.tag.is_empty() }
 }
+#[derive(Default)]
 pub struct Dom { pub n: Vec<Node>, pub quirks: bool }
 pub const NONE: Id = u32::MAX;
 impl Dom {
-    pub fn parse(html: &str) -> Dom {
+    pub fn parse(html: &str, scripts: bool) -> Dom {
         let sink = Sink { n: RefCell::new(vec![Node { up: NONE, ..Default::default() }]), q: Default::default() };
-        let opts = ParseOpts { tree_builder: TreeBuilderOpts { scripting_enabled: false, ..Default::default() }, ..Default::default() };
+        let opts = ParseOpts { tree_builder: TreeBuilderOpts { scripting_enabled: scripts, ..Default::default() }, ..Default::default() };
         parse_document(sink, opts).one(html)
+    }
+    /// Parse a piece of HTML as it would appear inside a `ctx` element. Its pieces end up under node 0.
+    pub fn fragment(html: &str, ctx: &str) -> Dom {
+        let sink = Sink { n: RefCell::new(vec![Node { up: NONE, ..Default::default() }]), q: Default::default() };
+        let opts = ParseOpts { tree_builder: TreeBuilderOpts { scripting_enabled: true, ..Default::default() }, ..Default::default() };
+        let mut d = parse_fragment(sink, opts, QualName::new(None, ns!(html), ctx.into()), vec![], true).one(html);
+        let top = d.n[0].kids.first().copied(); if let Some(h) = top { let k = std::mem::take(&mut d.n[h as usize].kids); for c in &k { d.n[*c as usize].up = 0 } d.n[0].kids = k } d
+    }
+    // ------------------------------------------------------------ editing (used by JavaScript)
+    pub fn add(&mut self, n: Node) -> Id { self.n.push(Node { up: NONE, ..n }); self.n.len() as Id - 1 }
+    pub fn set(&mut self, i: Id, k: &str, v: &str) {
+        let n = &mut self.n[i as usize]; if k == "id" { n.id = Some(v.into()) } if k == "class" { n.classes = v.split_ascii_whitespace().map(|c| c.into()).collect() }
+        if let Some(a) = n.attrs.iter_mut().find(|a| &*a.0 == k) { a.1 = v.into() } else { n.attrs.push((k.into(), v.into())) }
+    }
+    pub fn unset(&mut self, i: Id, k: &str) { let n = &mut self.n[i as usize]; if k == "id" { n.id = None } if k == "class" { n.classes.clear() } n.attrs.retain(|a| &*a.0 != k) }
+    pub fn cut(&mut self, i: Id) { let p = self.n[i as usize].up; if p != NONE { self.n[p as usize].kids.retain(|k| *k != i); self.n[i as usize].up = NONE } }
+    pub fn inside(&self, mut i: Id, top: Id) -> bool { while i != NONE { if i == top { return true } i = self.n[i as usize].up } false }
+    /// Put `c` inside `p`, before `at` (or last). A fragment puts in its children instead.
+    pub fn put(&mut self, p: Id, c: Id, at: Option<Id>) -> Result<(), &'static str> {
+        if self.inside(p, c) { return Err("HierarchyRequestError: a node can't go inside itself") } if c == 0 || self.n[p as usize].text.is_some() { return Err("HierarchyRequestError: a node can't go there") }
+        if at == Some(c) { return Ok(()) }
+        let list = if self.n[c as usize].attr("\u{1}f").is_some() { let k = std::mem::take(&mut self.n[c as usize].kids); for x in &k { self.n[*x as usize].up = NONE } k } else { self.cut(c); vec![c] };
+        let pos = match at { Some(a) => self.n[p as usize].kids.iter().position(|k| *k == a).ok_or("NotFoundError: the reference node isn't a child of this node")?, None => self.n[p as usize].kids.len() };
+        for x in &list { self.n[*x as usize].up = p } self.n[p as usize].kids.splice(pos..pos, list); Ok(())
+    }
+    pub fn copy(&mut self, i: Id, deep: bool) -> Id { let mut n = self.n[i as usize].clone(); let k = std::mem::take(&mut n.kids); let r = self.add(n); if deep { for c in k { let c = self.copy(c, true); self.n[c as usize].up = r; self.n[r as usize].kids.push(c) } } r }
+    /// Move another tree's pieces in here, as a fragment.
+    pub fn graft(&mut self, o: Dom) -> Id {
+        let off = self.n.len() as Id; for (j, mut n) in o.n.into_iter().enumerate() { n.up = if j == 0 || n.up == NONE { NONE } else { n.up + off }; for k in &mut n.kids { *k += off } if j == 0 { n.attrs.push(("\u{1}f".into(), String::new())) } self.n.push(n) } off
+    }
+    pub fn html(&self, i: Id, outer: bool, o: &mut String, depth: u32) {
+        let n = &self.n[i as usize]; if depth > 400 { return }
+        let raw = matches!(&*n.tag, "script" | "style");
+        if let Some(t) = &n.text { if depth > 0 && n.up != NONE && matches!(&*self.n[n.up as usize].tag, "script" | "style") { o.push_str(t) } else { o.push_str(&t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\u{a0}', "&nbsp;")) } return }
+        if let Some(c) = n.attr("\u{1}c") { o.push_str("<!--"); o.push_str(c); o.push_str("-->"); return }
+        let tag = outer && !n.tag.is_empty(); if tag { o.push('<'); o.push_str(&n.tag); for (k, v) in &n.attrs { if k.starts_with('\u{1}') { continue } o.push(' '); o.push_str(k); o.push_str("=\""); o.push_str(&v.replace('&', "&amp;").replace('"', "&quot;")); o.push('"') } o.push('>') }
+        if matches!(&*n.tag, "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source" | "track" | "wbr") { return } let _ = raw;
+        for k in &n.kids { self.html(*k, true, o, depth + 1) } if tag { o.push_str("</"); o.push_str(&n.tag); o.push('>') }
     }
     /// Walk all elements below `from` in document order.
     pub fn walk(&self, from: Id, f: &mut dyn FnMut(Id, &Node)) { let mut st = vec![from]; while let Some(i) = st.pop() { let n = &self.n[i as usize]; f(i, n); st.extend(n.kids.iter().rev()) } }
@@ -60,7 +99,7 @@ impl TreeSink for Sink {
         for a in attrs { let v = a.value.to_string(); if &*a.name.local == "id" { n.id = Some(v.as_str().into()) } if &*a.name.local == "class" { n.classes = v.split_ascii_whitespace().map(|c| c.into()).collect() } n.attrs.push((a.name.local, v)) }
         self.new_node(n)
     }
-    fn create_comment(&self, _: StrTendril) -> Id { self.new_node(Node { up: NONE, ..Default::default() }) }
+    fn create_comment(&self, t: StrTendril) -> Id { self.new_node(Node { up: NONE, attrs: vec![("\u{1}c".into(), t.to_string())], ..Default::default() }) }
     fn create_pi(&self, _: StrTendril, _: StrTendril) -> Id { self.new_node(Node { up: NONE, ..Default::default() }) }
     fn append(&self, p: &Id, c: NodeOrText<Id>) { self.put(*p, None, c) }
     fn append_based_on_parent_node(&self, e: &Id, prev: &Id, c: NodeOrText<Id>) { if self.n.borrow()[*e as usize].up != NONE { self.append_before_sibling(e, c) } else { self.put(*prev, None, c) } }

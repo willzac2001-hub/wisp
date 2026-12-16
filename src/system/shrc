@@ -15,6 +15,7 @@ getupdate() { wisp update "$@"; }; getupdateWisp() { wisp update "$@"; }
 alias reboot='wisp ctl reboot' poweroff='wisp ctl poweroff'
 settings() { wisp ctl settings; }
 report() { wisp report; }
+apps() { case "$1" in add) shift; case "$1" in http*) wisp apps add "$@";; *) wisp apps add "$(realpath "$*")";; esac;; *) wisp apps "$@";; esac; }
 help() { cat <<'H'
 Wisp commands
   open FILE      open a file in its app         web ADDRESS    open a web page or search
@@ -23,6 +24,7 @@ Wisp commands
   monitor        live performance graphs        settings       open Settings
   update         get the newest Wisp            update check   just look
   update back    return to the last version     report         save a hardware report
+  apps           list your apps                apps add FILE  add an app or web game
   reboot         restart safely                 exit           close the Terminal
 
 Everyday ones

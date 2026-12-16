@@ -1,6 +1,6 @@
 //! Wisp: one small program that is the whole desktop. It draws straight to the screen memory the
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
-mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod gfx; mod input; mod settings; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -51,7 +51,7 @@ fn run() -> i32 {
     match args.get(1).map(|s| s.as_str()) {
         Some("art") => { let t = &theme::THEMES[2]; let im = theme::wallpaper(1920, 1080, t); let b: Vec<u8> = im.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); let _ = image::save_buffer(format!("{}/bg.png", args[2]), &b, 1920, 1080, image::ColorType::Rgb8); let c = t.acc_soft; let _ = image::save_buffer(format!("{}/sel_c.png", args[2]), &[(c >> 16) as u8, (c >> 8) as u8, c as u8].repeat(64), 8, 8, image::ColorType::Rgb8); return 0 }
         Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
-        Some("bench") => return perf::cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
+        Some("apps") => return apps::cli(&args[2..]), Some("bench") => return perf::cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
         Some("themes") => { for t in &theme::THEMES { println!("{} {}", if t.name == theme::THEMES[theme::index()].name { "*" } else { " " }, t.name) } return 0 } _ => {} }
     if args.get(1).map_or(false, |a| a == "--headless") { SCALE.store(settings::num("scale").unwrap_or(100) as u32, Relaxed); return headless(&args[2], &args[3]) }
     let Some(mut scr) = Screen::open() else { eprintln!("Wisp: this PC's firmware gave us no usable screen."); return 1 };
@@ -81,7 +81,7 @@ fn headless(size: &str, script: &str) -> i32 {
         let (cmd, a) = l.split_once(' ').unwrap_or((l, "")); let n: Vec<i32> = a.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         match cmd {
             "type" => for ch in a.chars() { d.event(Event::Key(Key { code: if ch == ' ' { 57 } else { 200 }, ch: Some(ch), ctrl: false, shift: false, alt: false }), sz); },
-            "key" => { let mut k = Key { code: 200, ch: None, ctrl: false, shift: false, alt: false }; for p in a.split('+') { match p { "ctrl" => k.ctrl = true, "shift" => k.shift = true, "alt" => k.alt = true, "enter" => k.code = key::ENTER, "esc" => k.code = key::ESC, "back" => k.code = key::BACK, "del" => k.code = key::DEL, "tab" => k.code = key::TAB, "up" => k.code = key::UP, "down" => k.code = key::DOWN, "left" => k.code = key::LEFT, "right" => k.code = key::RIGHT, "home" => k.code = key::HOME, "end" => k.code = key::END, "pgdn" => k.code = key::PGDN, "pgup" => k.code = key::PGUP, "super" => k.code = 125, p => k.ch = p.chars().next() } } d.event(Event::Key(k), sz); }
+            "key" => { let mut k = Key { code: 200, ch: None, ctrl: false, shift: false, alt: false }; for p in a.split('+') { match p { "ctrl" => k.ctrl = true, "shift" => k.shift = true, "alt" => k.alt = true, "enter" => k.code = key::ENTER, "esc" => k.code = key::ESC, "back" => k.code = key::BACK, "del" => k.code = key::DEL, "tab" => k.code = key::TAB, "up" => k.code = key::UP, "down" => k.code = key::DOWN, "left" => k.code = key::LEFT, "right" => k.code = key::RIGHT, "home" => k.code = key::HOME, "end" => k.code = key::END, "pgdn" => k.code = key::PGDN, "pgup" => k.code = key::PGUP, "super" => k.code = 125, p => k.ch = p.chars().next() } } d.event(Event::Key(k), sz); d.event(Event::KeyUp(k.code), sz); }
             "click" | "dclick" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); if cmd == "dclick" { d.draw(&mut c); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 2, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); } }
             "move" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); }
             "wheel" => { d.draw(&mut c); d.event(Event::Wheel { x: w / 2, y: h / 2, dy: n[0] }, sz); }

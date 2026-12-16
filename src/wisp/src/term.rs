@@ -57,11 +57,14 @@ impl Grid {
     pub fn text(&self) -> String { self.rows.iter().map(|r| r.iter().map(|c| c.c).collect::<String>().trim_end().to_string()).collect::<Vec<_>>().join("\n") }
 }
 
-pub struct Term { g: Grid, pty: Option<File>, pid: i32, rx: Receiver<Vec<u8>>, note: Option<String>, scroll: usize, view: Rect, size: f32, sel: Option<((usize, usize), (usize, usize))>, drag: bool }
+pub struct Term { g: Grid, pty: Option<File>, pid: i32, rx: Receiver<Vec<u8>>, note: Option<String>, scroll: usize, view: Rect, size: f32, sel: Option<((usize, usize), (usize, usize))>, drag: bool, name: String }
 impl Term {
-    pub fn new() -> Term {
-        let (tx, rx) = sync_channel(64); let mut t = Term { g: Grid::new(80, 24), pty: None, pid: 0, rx, note: None, scroll: 0, view: Rect::default(), size: 15.0, sel: None, drag: false };
-        match start() { Ok((f, pid)) => { if let Ok(mut r) = f.try_clone() { let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || { let mut b = vec![0u8; 16384]; loop { match r.read(&mut b) { Ok(n) if n > 0 => { if tx.send(b[..n].to_vec()).is_err() { break } wake() } Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {} _ => break } } drop(tx); unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0); } wake() }); } t.pty = Some(f); t.pid = pid } Err(e) => t.note = Some(format!("The command line couldn't start: {e}")) } t
+    pub fn new() -> Term { Term::open(None) }
+    /// Run one program in a window of its own.
+    pub fn program(p: &std::path::Path) -> Term { let mut t = Term::open(Some(p)); t.name = p.file_stem().unwrap_or_default().to_string_lossy().into(); t }
+    fn open(prog: Option<&std::path::Path>) -> Term {
+        let (tx, rx) = sync_channel(64); let mut t = Term { g: Grid::new(80, 24), pty: None, pid: 0, rx, note: None, scroll: 0, view: Rect::default(), size: 15.0, sel: None, drag: false, name: "Terminal".into() };
+        match start(prog) { Ok((f, pid)) => { if let Ok(mut r) = f.try_clone() { let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || { let mut b = vec![0u8; 16384]; loop { match r.read(&mut b) { Ok(n) if n > 0 => { if tx.send(b[..n].to_vec()).is_err() { break } wake() } Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {} _ => break } } drop(tx); unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0); } wake() }); } t.pty = Some(f); t.pid = pid } Err(e) => t.note = Some(format!("The command line couldn't start: {e}")) } t
     }
     fn send(&mut self, b: &[u8]) { if let Some(p) = &mut self.pty { let _ = p.write_all(b); } }
     fn font(&self) -> Font { Font::new(MONO, sf(self.size)) }
@@ -71,17 +74,17 @@ impl Term {
     fn copied(&self) -> String { let Some((a, b)) = self.sel.map(|(a, b)| (a.min(b), a.max(b))).filter(|(a, b)| a != b) else { return String::new() }; (a.0..=b.0).filter_map(|i| self.line(i).map(|l| { let s = if i == a.0 { a.1 } else { 0 }; let e = if i == b.0 { b.1 } else { l.len() }; l[s.min(l.len())..e.min(l.len()).max(s.min(l.len()))].iter().map(|c| c.c).collect::<String>().trim_end().to_string() })).collect::<Vec<_>>().join("\n") }
 }
 impl Drop for Term { fn drop(&mut self) { if self.pid > 0 && self.pty.is_some() { unsafe { libc::kill(-self.pid, libc::SIGHUP); } } } }
-fn start() -> std::io::Result<(File, i32)> { unsafe {
+fn start(prog: Option<&std::path::Path>) -> std::io::Result<(File, i32)> { unsafe {
     use std::os::unix::process::CommandExt; let bad = || std::io::Error::last_os_error();
     let m = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC); if m < 0 { return Err(bad()) } let mf = File::from_raw_fd(m); if libc::grantpt(m) < 0 || libc::unlockpt(m) < 0 { return Err(bad()) }
     let mut n = [0 as libc::c_char; 64]; if libc::ptsname_r(m, n.as_mut_ptr(), 64) != 0 { return Err(bad()) } let s = libc::open(n.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC); if s < 0 { return Err(bad()) } let sf = File::from_raw_fd(s);
     let shell = std::env::var("WISP_SHELL").unwrap_or("/bin/sh".into()); let mut c = std::process::Command::new(shell);
-    c.arg("-i").env("TERM", "xterm-256color").env("ENV", std::env::var("WISP_SHRC").unwrap_or("/etc/shrc".into())).env("HOME", crate::files::home()).env("WISP_SOCK", crate::ctl::path()).current_dir(&crate::files::places()[0].path).stdin(sf.try_clone()?).stdout(sf.try_clone()?).stderr(sf);
+    if let Some(p) = prog { c.args(["-c", "cd \"${1%/*}\"; \"$1\"; r=$?; [ $r = 0 ] || printf '\\n[It stopped with code %s]' $r; printf '\\n[Finished. Press Enter to close.]'; read x", "app"]).arg(p); } else { c.arg("-i"); } c.env("TERM", "xterm-256color").env("ENV", std::env::var("WISP_SHRC").unwrap_or("/etc/shrc".into())).env("HOME", crate::files::home()).env("WISP_SOCK", crate::ctl::path()).current_dir(Some(crate::files::places()[0].path.clone()).filter(|p| p.is_dir()).unwrap_or("/".into())).stdin(sf.try_clone()?).stdout(sf.try_clone()?).stderr(sf);
     c.pre_exec(|| { libc::setsid(); libc::ioctl(0, libc::TIOCSCTTY as _, 0); for s in [libc::SIGINT, libc::SIGPIPE, libc::SIGCHLD, libc::SIGHUP, libc::SIGQUIT] { libc::signal(s, libc::SIG_DFL); } Ok(()) });
     let ch = c.spawn()?; Ok((mf, ch.id() as i32))
 } }
 impl App for Term {
-    fn title(&self) -> String { "Terminal".into() }
+    fn title(&self) -> String { self.name.clone() }
     fn icon(&self) -> Icon { Icon::Term }
     fn raw_keys(&self) -> bool { true }
     fn draw(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
@@ -99,6 +102,7 @@ impl App for Term {
     }
     fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
         match e {
+            Event::KeyUp(_) => false,
             Event::Tick => { let mut n = 0; loop { match self.rx.try_recv() { Ok(d) => { n += d.len(); let was = self.g.back.len(); self.g.feed(&d); if self.scroll > 0 { self.scroll += self.g.back.len() - was.min(self.g.back.len()) } if n > 512 << 10 { wake(); break } } Err(TryRecvError::Empty) => break, Err(TryRecvError::Disconnected) => { if self.pty.take().is_some() { cx.cmds.push(Cmd::ForceClose) } break } } } let r = std::mem::take(&mut self.g.reply); if !r.is_empty() { self.send(&r) } n > 0 }
             Event::Wheel { dy, .. } => { let n = (dy.abs() / s(22)).max(1) as usize; if self.g.other.is_some() { for _ in 0..n { self.send(if dy < 0 { b"\x1b[A" } else { b"\x1b[B" }) } } else { self.scroll = if dy < 0 { (self.scroll + n).min(self.g.back.len()) } else { self.scroll.saturating_sub(n) } } true }
             Event::Down { x, y, right, clicks, .. } => { if right { let t = self.copied(); if t.is_empty() { self.paste(cx) } else { cx.clip = t; cx.toast("Copied"); self.sel = None } return true } let p = self.at(x, y); self.sel = Some((p, p)); self.drag = true; if clicks == 2 { if let Some(l) = self.line(p.0) { let ok = |i: usize| l.get(i).map_or(false, |c| c.c > ' '); let (mut a, mut b) = (p.1, p.1); while a > 0 && ok(a - 1) { a -= 1 } while ok(b) { b += 1 } self.sel = Some(((p.0, a), (p.0, b))); self.drag = false } } true }
