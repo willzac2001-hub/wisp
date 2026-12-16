@@ -82,6 +82,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 5, title: "Load pictures", key: "web_pics", def: 1, vals: ONOFF, note: "Turning this off saves data and makes pages load faster." },
     Opt { page: 5, title: "Page size", key: "web_zoom", def: 100, vals: &[("90%", 90), ("100%", 100), ("110%", 110), ("125%", 125), ("150%", 150)], note: "Used for newly opened pages." },
     Opt { page: 5, title: "Always use the simple reading view", key: "web_simple", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 5, title: "Bar at the bottom of the full browser", key: "full_bar", def: 1, vals: ONOFF, note: "Wi-Fi, battery, the time and a way back to Wisp. Takes effect the next time it opens." },
     Opt { page: 5, title: "Keep the full browser ready in memory", key: "full_ram", def: 1, vals: ONOFF, note: "It opens and runs much faster. Uses about 350 MB, on PCs with 6 GB or more. Takes effect after a restart." },
     Opt { page: 6, title: "Turn the screen black after", key: "blank", def: 10, vals: &[("Never", 0), ("2 min", 2), ("5 min", 5), ("10 min", 10), ("30 min", 30)], note: "Any key or movement brings it back." },
     Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2)], note: "" },

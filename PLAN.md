@@ -20,10 +20,20 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [x] Pointer stutter: input devices Wisp doesn't use were reopened every 3 seconds (0.7.1). Check “pointer to screen” and “busy, not looking” in the next report
 - [ ] Check on real laptops: flipping, coretemp, laptop fan plans, graphics-chip video
 
-## 3. Moving files
-- [ ] Send and receive over the same Wi-Fi: Wisp shows a QR code, the phone or PC opens a page, no app or account
+## 3. Moving files (0.8.0)
+- [x] Send and receive over the same Wi-Fi: Wisp shows a QR code, the phone or PC opens a page, no app or account
 - [ ] Cloud drives (Google Drive, OneDrive). Until then, use their websites in Chromium
 - [ ] Possible: `send FILE` to a private GitHub repo, so reports reach Claude. Needs Will's yes first
+
+- [x] A slim bar under Chromium: back to Wisp, Wi-Fi, battery, clock (Will asked for a taskbar there)
+- [x] The report includes Chromium's notes while it's still open
+- [ ] Maybe: faster Super+Tab (sway takes about 0.5 s to let go of the screen, and draws for 1.5 s after). Will said “maybe”
+- Not doing: the four short pauses just after start-up. Will said no
+
+## Ideas, order not agreed yet (Will, 16 December, evening)
+- Moonlight: stream Will's gaming PC (Sunshine runs there) to any PC with Wisp. Full screen, so it doesn't need part 4. Needs graphics-chip video, controllers, low-delay sound
+- Permanent use and older PCs: install to the PC's own drive, sleep on lid close, automatic weekly Chromium builds, PDFs, printing, Bluetooth, second screen
+- Security tools: Wi-Fi scanner, what's on my network, connection check, lock screen, encrypted folder, password generator. Nmap and similar as apps later. For networks Will owns or may test; nothing for breaking into Wi-Fi
 
 ## 4. Chromium in an ordinary Wisp window
 - [ ] Wisp hosts other programs' windows (a Wayland compositor), with its own list of open windows

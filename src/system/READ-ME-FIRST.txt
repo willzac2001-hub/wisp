@@ -19,6 +19,12 @@ USING IT
   Terminal: type help. To update: update   (first time: update from yourname/wisp)
   Wi-Fi: click "Offline" at the bottom right.
 
+SEND FILES
+  Send files on the home screen shows a code to scan with a phone. Its browser can then send files to Wisp and
+  download the ones you tick. On another PC, type the address and code shown instead. Both must be on the same
+  Wi-Fi, or Wisp can join the phone's hotspot. It stops when you close the window. Files aren't scrambled on the
+  way, so on a Wi-Fi you don't trust, use the hotspot. In Terminal: send FILE
+
 FULL BROWSER (optional)
   Chromium, for sites Wisp's own browser can't manage. Settings, Browser, Install full browser.
   Open it from the home screen, or with the globe button in Wisp's browser to take the page along.

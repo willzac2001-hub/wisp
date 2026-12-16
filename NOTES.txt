@@ -1,1 +1,1 @@
-Smoother mouse pointer, and Wisp can copy itself to a faster or bigger stick: Settings, Updates. From 0.7: Super+Tab flips between Wisp and the full browser, and there's a This PC page. Press Update it in Settings, Browser too.
+Send files to and from your phone or another PC: press Send files on the home screen and scan the code. The full browser now has a bar with the time, battery, Wi-Fi and a way back to Wisp: press Update it in Settings, Browser to get it.

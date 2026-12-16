@@ -3,6 +3,7 @@
   - `docx.rs` reads/writes Word files, `writer.rs` the editor, `browser.rs` + `web/` the browser and its engine
   - `web/js.rs`, `web/prelude.js`, `web/canvas.rs` JavaScript (QuickJS), what pages expect to find, and `<canvas>`
   - `apps.rs` the Apps folder
+  - `share.rs` and `share.html` Send files: a tiny web server for a phone or another PC, only while its window is open
   - `desktop.rs`, `files.rs`, `settings.rs`, `input.rs`, `gfx.rs`, `ui.rs`, `main.rs` the rest
 - `full.rs` in there, `src/system/full*` and `src/full/` the optional full browser (Chromium in its own file, `full.sfs`)
 - `src/system/` start-up scripts, boot menu, driver list

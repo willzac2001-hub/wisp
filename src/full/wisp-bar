@@ -1,0 +1,14 @@
+#!/bin/sh
+# The bar along the bottom. Wisp writes what to show in /run/host/wisp-status (Wi-Fi, battery, clock). Clicks go back to Wisp.
+w=$(swaymsg -r -t get_outputs | tr -d ' \n' | sed -n 's/.*"rect":{[^}]*"width":\([0-9]*\).*/\1/p'); [ "${w:-0}" -gt 500 ] || w=1280
+echo '{"version":1,"click_events":true}'; echo '['; echo '[]'; exec 3<&0
+while read -r l; do case $l in *'"button": 1,'*|*'"button":1,'*) case $l in *'"home"'*) wisp-flip;; *'"bat"'*) wisp-flip pc;; *'"net"'*) wisp-flip net;; esac;; esac; done <&3 &
+esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+cell() { printf '{"name":"%s","full_text":"%s","min_width":%s,"align":"%s","separator":false,"separator_block_width":0%s}' "$1" "$(esc "$2")" "$3" "$4" "$5"; }
+old=
+while :; do
+  net=; bat=; now=; { read -r net; read -r bat; read -r now; } 2>/dev/null < /run/host/wisp-status; [ -n "$now" ] || now=$(date '+%a %-d %b   %H:%M')
+  new="$net|$bat|$now"; if [ "$new" != "$old" ]; then old=$new; n=230; b=130; [ -n "$bat" ] || { n=350; b=10; }
+    printf ',[%s,%s,%s,%s,%s]\n' "$(cell home '  ‹  Back to Wisp  ' 150 center ',"background":"#'$WISP_BAR_HI'"')" "$(cell gap ' ' $((w - 150 - 230 - 130 - 190)) left)" "$(cell net "$net  " $n right)" "$(cell bat "$bat  " $b right)" "$(cell clock "$now  " 190 right)"
+  fi; sleep 1
+done

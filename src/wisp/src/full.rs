@@ -73,7 +73,7 @@ pub fn clean(u: &str) -> String { u.chars().filter(|c| !c.is_whitespace() && !c.
 /// The child process that shows it. Wisp must have let go of the screen and keyboard.
 pub fn open(url: &str) -> std::io::Result<std::process::Child> {
     let z = crate::clock::ZONES.get(settings::num("zone").unwrap_or(0) as usize).map_or("Europe/London", |z| z.2); let url: String = if url.starts_with("http://") || url.starts_with("https://") { clean(url) } else { String::new() };
-    std::process::Command::new("/bin/full").arg("run").env("WISP_FLAGS", url).env("WISP_RAM", if crate::ram::ready() { "1" } else { "" }).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).spawn()
+    std::process::Command::new("/bin/full").arg("run").env("WISP_FLAGS", url).env("WISP_RAM", if crate::ram::ready() { "1" } else { "" }).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).env("WISP_BAR", if settings::num("full_bar").unwrap_or(1) == 0 { "invisible" } else { "dock" }).env("WISP_BAR_BG", format!("{:06x}", crate::theme::bar() & 0xffffff)).env("WISP_BAR_FG", format!("{:06x}", crate::theme::bar_txt() & 0xffffff)).env("WISP_BAR_HI", format!("{:06x}", crate::theme::bar_hi() & 0xffffff)).spawn()
 }
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn running() -> bool { RUNNING.load(std::sync::atomic::Ordering::Relaxed) }
@@ -83,9 +83,16 @@ fn den() -> &'static str { if Path::new("/ram/home").exists() { "/ram/home" } el
 fn pipe(name: &str, flags: i32) -> Option<std::fs::File> { use std::os::unix::fs::{FileTypeExt, OpenOptionsExt}; let f = std::fs::OpenOptions::new().read(flags == 0).write(flags != 0).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(format!("{}/{name}", den())).ok()?; f.metadata().ok()?.file_type().is_fifo().then_some(f) }
 /// Ask the open browser to do something: "open ADDRESS", "volume 40" or "quit".
 pub fn tell(m: &str) -> bool { pipe(".wisp-in", 1).map_or(false, |mut f| f.write_all(format!("{}\n", m.replace('\n', " ")).as_bytes()).is_ok()) }
-/// Listens for Super+Tab being pressed in the browser.
+/// What the bar at the bottom of the full browser shows, one thing a line: Wi-Fi, battery, clock. It's kept in memory, where
+/// the browser's side can read it but not change it.
+pub fn status(was: &mut String) {
+    let i = crate::power::info(); let net = match &i.wifi { Some((n, d, _)) => format!("{n}{}", if *d != 0 && *d < -75 { " (weak)" } else { "" }), None => if settings::online() { "Online".into() } else { "Offline".into() } };
+    let net: String = net.chars().filter(|c| !c.is_control()).take(24).collect(); let bat = i.bat.as_ref().map_or(String::new(), |b| format!("{}%{}", b.pct, if b.status == "Charging" { " charging" } else { "" })); let t = format!("{net}\n{bat}\n{}   {}\n", crate::clock::date(), crate::clock::hm());
+    if t != *was { let _ = std::fs::write("/etc/wisp-status.new", &t).and_then(|_| std::fs::rename("/etc/wisp-status.new", "/etc/wisp-status")); *was = t }
+}
+/// Listens for Super+Tab, or a click on the bar, in the browser. The answer is what to show: "flip", "pc" or "net".
 #[derive(Default)] pub struct Flip(Option<std::fs::File>);
-impl Flip { pub fn pressed(&mut self) -> bool { if self.0.is_none() { self.0 = pipe(".wisp-out", 0) } let mut b = [0u8; 64]; self.0.as_mut().map_or(false, |f| matches!(f.read(&mut b), Ok(n) if n > 0)) } }
+impl Flip { pub fn pressed(&mut self) -> Option<String> { if self.0.is_none() { self.0 = pipe(".wisp-out", 0) } let mut b = [0u8; 64]; match self.0.as_mut()?.read(&mut b) { Ok(n) if n > 0 => Some(String::from_utf8_lossy(&b[..n]).lines().last().unwrap_or("").to_string()), _ => None } } }
 pub fn volume() -> Option<i64> { if !Path::new("/ram/home").exists() { return None } Some(std::fs::read_to_string("/ram/home/.wisp-volume").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(60).clamp(0, 100)) }
 pub fn set_volume(v: i64) { if running() && tell(&format!("volume {v}")) { return } let p = "/ram/home/.wisp-volume"; let _ = std::fs::remove_file(p); if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(p) { let _ = write!(f, "{v}"); let _ = std::os::unix::fs::chown(p, Some(1000), Some(1000)); } }
 /// Show it and wait until it closes.

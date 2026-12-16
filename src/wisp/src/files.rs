@@ -41,7 +41,7 @@ pub fn kind(n: &str) -> Icon { match n.rsplit('.').next().unwrap_or("").to_lower
 pub fn human(n: u64) -> String { if n < 1024 { format!("{n} B") } else if n < 1 << 20 { format!("{} KB", n >> 10) } else { format!("{:.1} MB", n as f64 / 1048576.0) } }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Act { Place(usize), Row(usize), AddApp, Up, NewFolder, Open, Rename, Copy, Delete, Yes, No, Cover, Field }
+enum Act { Send, Place(usize), Row(usize), AddApp, Up, NewFolder, Open, Rename, Copy, Delete, Yes, No, Cover, Field }
 enum Ask { None, Delete, Name(Field, bool) }
 pub struct Files { dir: PathBuf, root: usize, rows: Vec<Entry>, sel: Option<usize>, scroll: i32, hits: Hits<Act>, ask: Ask, seen: usize }
 impl Files {
@@ -62,6 +62,7 @@ impl Files {
                 let to = if self.root < 2 { pl.get(2) } else { pl.first() };
                 match to { Some(t) if !s.2 => { let d = free_name(&t.path, &s.0); match std::fs::read(&s.1).map_err(|e| e.to_string()).and_then(|b| write_safe(&d, &b)) { Ok(()) => cx.toast(format!("Copied to {}", t.name)), Err(e) => cx.toast(format!("Couldn't copy: {e}")) } } Some(_) => cx.toast("Only files can be copied, not folders"), None => cx.toast("Plug in another USB stick to copy to") }
             },
+            Act::Send => if let Some(s) = sel.filter(|s| !s.2) { cx.cmds.push(Cmd::Share(Some(s.1))) },
             Act::No => self.ask = Ask::None,
             Act::Yes => {
                 match std::mem::replace(&mut self.ask, Ask::None) {
@@ -83,7 +84,7 @@ impl App for Files {
         for (i, p) in pl.iter().enumerate() { let r = Rect::new(side.x + s(10), side.y + s(14) + s(42) * i as i32, side.w - s(20), s(38)); if i == self.root { c.round(r, s(7), col::acc_soft()) } else if cx.over(r) { c.round(r, s(7), col::hover()) } icon(c, match i { 0 => Icon::Folder, 1 => Icon::Apps, _ => Icon::Usb }, Rect::new(r.x + s(10), r.y + s(10), s(18), s(18)), col::acc()); c.text_fit(r.x as f32 + sf(38.0), mid(r, ui(14.0)), &p.name, ui(14.0), col::ink(), r.w as f32 - sf(46.0)); self.hits.add(r, Act::Place(i)) }
         let x = side.x + side.w; let w = a.w - side.w; let top = Rect::new(x, a.y, w, s(54)); let mut bx = x + s(14);
         let on = self.sel.is_some(); let other = if self.root < 2 { "Copy to USB" } else { "Copy to Documents" };
-        for (t, act, en) in [("Up", Act::Up, pl[self.root].path != self.dir), ("Open", Act::Open, on), ("Rename", Act::Rename, on), (other, Act::Copy, on), ("Delete", Act::Delete, on), if self.root != 1 && self.sel.and_then(|i| self.rows.get(i)).map_or(false, |e| crate::apps::can(&e.path)) { ("Add to Apps", Act::AddApp, true) } else { ("New folder", Act::NewFolder, true) }] { let bw = width(t, ui(14.0)) as i32 + s(26); let r = Rect::new(bx, top.y + s(11), bw, s(32)); if en { button(c, cx, r, t, false); self.hits.add(r, act) } else { c.boxed(r, s(6), s(1), col::line(), col::paper()); c.text(r.x as f32 + sf(13.0), mid(r, ui(14.0)), t, ui(14.0), col::faint()); } bx += bw + s(6) }
+        for (t, act, en) in [("Up", Act::Up, pl[self.root].path != self.dir), ("Open", Act::Open, on), ("Rename", Act::Rename, on), (other, Act::Copy, on), ("Send", Act::Send, self.sel.and_then(|i| self.rows.get(i)).map_or(false, |e| !e.dir)), ("Delete", Act::Delete, on), if self.root != 1 && self.sel.and_then(|i| self.rows.get(i)).map_or(false, |e| crate::apps::can(&e.path)) { ("Add to Apps", Act::AddApp, true) } else { ("New folder", Act::NewFolder, true) }] { let bw = width(t, ui(14.0)) as i32 + s(26); let r = Rect::new(bx, top.y + s(11), bw, s(32)); if en { button(c, cx, r, t, false); self.hits.add(r, act) } else { c.boxed(r, s(6), s(1), col::line(), col::paper()); c.text(r.x as f32 + sf(13.0), mid(r, ui(14.0)), t, ui(14.0), col::faint()); } bx += bw + s(6) }
         c.fill(Rect::new(x, top.y + top.h - 1, w, 1), col::line());
         let body = Rect::new(x, a.y + top.h, w, a.h - top.h); let rh = s(40); let old = c.push_clip(body); self.scroll = self.scroll.clamp(0, (self.rows.len() as i32 * rh + s(10) - body.h).max(0));
         if self.rows.is_empty() { c.text(x as f32 + sf(24.0), body.y as f32 + sf(44.0), if self.root == 1 { "No apps yet. Pick a web page, zip or program in another folder and choose Add to Apps." } else { "Nothing here yet. Documents you save will show up in this list." }, ui(14.0), col::soft()); }

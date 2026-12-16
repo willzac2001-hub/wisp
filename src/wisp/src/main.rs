@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -84,12 +84,13 @@ fn run() -> i32 {
             if open.is_none() { ram::warm(); while let Some((t, p)) = ram::waiting() { say(&t, p); std::thread::sleep(Duration::from_millis(60)) } say("Opening the full browser…", 0.0) } else if !url.is_empty() { full::tell(&format!("open {}", full::clean(&url))); }
             drop(scr); drop(inp); let back = open.is_some(); screen_no(2); if back { input::nudge() } power::hold(true);
             if !back { let (tx, rx) = std::sync::mpsc::channel(); std::thread::spawn(move || { let m = full::session(&url); let _ = tx.send(m); wake() }); open = Some(rx) }
-            let mut flip = full::Flip::default(); let m = loop {
+            let mut flip = full::Flip::default(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
+                if Instant::now() >= due { full::status(&mut seen); due = Instant::now() + Duration::from_secs(1) }
                 match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
-                if flip.pressed() && screen_no(1) { break None }
+                if let Some(w) = flip.pressed() { if screen_no(1) { go = w; break None } }
             }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
-            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); redraw = true; tick = Instant::now(); continue
+            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue
         }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;

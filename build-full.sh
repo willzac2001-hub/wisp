@@ -1,13 +1,13 @@
 #!/bin/bash
 # Builds the optional full browser: build/full/full.sfs (Chromium and what it needs, from Debian) and full.txt.
 # Run ./fetch.sh first. Run as root, so that files in the pack belong to root.
-set -e; cd "$(dirname "$0")"; REV=3 # raise this when the pack changes but Chromium does not, so Wisp offers the update
+set -e; cd "$(dirname "$0")"; REV=4 # raise this when the pack changes but Chromium does not, so Wisp offers the update
  KP=$(ls -d dl/x/linux-image-*); KV=${KP#dl/x/linux-image-}; S=src/full
 mkdir -p build dl/full; R=$(mktemp -d build/fullroot.XXXXXX); chmod 755 $R; mkdir -p $R/usr/{bin,sbin,lib,lib64}; for d in bin sbin lib lib64; do ln -s usr/$d $R/$d; done
 python3 $S/parts.py dl/full $R; CV=$(cat dl/full/chromium.version)
 python3 $S/trim.py $R "$KP/usr/lib/modules/$KV" $KV; depmod -b $R $KV
 mkdir -p $R/{proc,sys,dev,run,tmp,home/wisp,root,etc/wisp,usr/local/bin,usr/lib/wisp,old}
-for f in wisp-keys wisp-sound wisp-leave wisp-chromium wisp-flip wisp-listen; do install -m755 $S/$f $R/usr/local/bin/; done; install -m755 $S/start $R/usr/lib/wisp/start; install -m644 $S/sway.conf $R/etc/wisp/; install -m644 $S/fonts.conf $R/etc/fonts/local.conf; mkdir -p $R/etc/gtk-3.0; install -m644 $S/gtk.ini $R/etc/gtk-3.0/settings.ini
+for f in wisp-keys wisp-sound wisp-leave wisp-chromium wisp-flip wisp-listen wisp-bar; do install -m755 $S/$f $R/usr/local/bin/; done; install -m755 $S/start $R/usr/lib/wisp/start; install -m644 $S/sway.conf $R/etc/wisp/; install -m644 $S/fonts.conf $R/etc/fonts/local.conf; mkdir -p $R/etc/gtk-3.0; install -m644 $S/gtk.ini $R/etc/gtk-3.0/settings.ini
 printf 'root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534::/:/bin/false\nmessagebus:x:100:100::/:/bin/false\nwisp:x:1000:1000:Wisp:/home/wisp:/bin/sh\n' > $R/etc/passwd
 printf 'root:x:0:\ntty:x:5:\nkmem:x:15:\ndialout:x:20:\naudio:x:29:wisp\ndisk:x:6:\nlp:x:7:\ncdrom:x:24:\ntape:x:26:\nfloppy:x:25:\nvideo:x:44:wisp\nplugdev:x:46:\nutmp:x:43:\nsgx:x:104:\nclock:x:105:\nrender:x:106:wisp\ninput:x:107:\nseat:x:108:wisp\nkvm:x:109:\nnogroup:x:65534:\nmessagebus:x:100:\nwisp:x:1000:\n' > $R/etc/group
 for f in resolv.conf asound.conf machine-id hosts localtime; do ln -sfn ../run/$f $R/etc/$f; done; echo wisp > $R/etc/hostname; printf 'passwd: files\ngroup: files\nhosts: files dns\n' > $R/etc/nsswitch.conf; ln -sfn ../run $R/var/run; mkdir -p $R/var/{lib,cache,tmp,log}

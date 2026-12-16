@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wisp</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f5;--card:#fff;--ink:#1c2b2d;--soft:#5b6d70;--acc:#1f7a78;--on:#fff;--line:#d8e1df}
+@media(prefers-color-scheme:dark){:root{--bg:#12191b;--card:#1b2527;--ink:#e7efee;--soft:#9db0b1;--acc:#5cc0bb;--on:#0e1718;--line:#2d3b3e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}main{max-width:560px;margin:auto;padding:24px 16px 48px}
+h1{font-size:24px;margin:0 0 2px}p{margin:0;color:var(--soft)}section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:16px}h2{font-size:17px;margin:0 0 10px}
+.b{display:block;width:100%;border:0;border-radius:10px;background:var(--acc);color:var(--on);font:600 17px system-ui,sans-serif;padding:15px;text-align:center;cursor:pointer}.over{outline:3px dashed var(--acc);outline-offset:4px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}input:focus-visible+.b{outline:3px solid var(--ink)}
+ul{list-style:none;margin:0;padding:0}li{padding:11px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}li:first-child{border:0}#up li:first-child{margin-top:10px}a{color:var(--acc);font-weight:600}small{color:var(--soft);display:block}progress{width:100%;height:8px;accent-color:var(--acc)}
+#code{width:100%;font:24px ui-monospace,monospace;letter-spacing:.2em;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin-bottom:12px}[hidden]{display:none!important}
+</style>
+<main><h1>Wisp</h1><p id="top">Files go straight between this device and Wisp.</p>
+<form id="ask" hidden><section><h2>Type the code Wisp is showing</h2><input id="code" aria-label="Code" maxlength="6" autocapitalize="none" autocomplete="off" spellcheck="false"><button class="b">Connect</button></section></form>
+<div id="on" hidden><section id="drop"><h2>Send to Wisp</h2><input type="file" id="f" multiple><label class="b" for="f">Choose files</label><ul id="up" aria-live="polite"></ul></section>
+<section><h2>Get from Wisp</h2><ul id="get"></ul></section></div></main>
+<script>
+const $=i=>document.getElementById(i),base=location.pathname.replace(/\/+$/,''),q=[];let busy=0,last='';
+const size=n=>n<1e3?n+' bytes':n<1e6?Math.round(n/1e3)+' KB':n<1e9?(n/1e6).toFixed(1)+' MB':(n/1e9).toFixed(2)+' GB';
+const el=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e};
+function next(){if(busy||!q.length)return;busy=1;const{f,s,p}=q.shift(),x=new XMLHttpRequest;x.open('PUT',base+'/put?name='+encodeURIComponent(f.name));
+ x.upload.onprogress=e=>{p.value=e.loaded/(e.total||1);s.textContent=e.loaded<e.total?'Sending, '+Math.floor(100*e.loaded/e.total)+'%':'Saving it on the stick…'};
+ const end=t=>{p.remove();s.textContent=t;busy=0;next()};x.onload=()=>end(x.status==200?'Sent, '+size(f.size):'Not sent: '+(x.responseText||'something went wrong'));x.onerror=()=>end("Not sent. Wisp isn't answering: check both are on the same Wi-Fi and the Send files window is still open.");x.send(f)}
+function add(l){for(const f of l){const li=el('li',f.name),s=el('small','Waiting'),p=el('progress');p.max=1;p.value=0;li.append(p,s);$('up').append(li);q.push({f,s,p})}next()}
+$('f').onchange=e=>{add([...e.target.files]);e.target.value=''};
+const d=$('drop');addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});addEventListener('dragleave',e=>{if(!e.relatedTarget)d.classList.remove('over')});addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');add([...e.dataTransfer.files])});
+addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
+async function look(){try{const r=await fetch(base+'/list',{cache:'no-store'});if(!r.ok)throw 0;const t=await r.text();$('top').textContent='Files go straight between this device and Wisp.';if(t!=last){last=t;const v=JSON.parse(t),u=$('get');u.textContent='';for(const f of v){const li=el('li'),a=el('a',f.name);a.href=base+'/get/'+f.id;a.download=f.name;li.append(a,el('small',size(f.size)));u.append(li)}if(!v.length)u.append(el('li','Nothing yet. Tick files in the Send files window on Wisp and they appear here.'))}}catch(e){if(!busy)$('top').textContent="Wisp isn't answering. Check the Send files window is still open."}setTimeout(look,2500)}
+if(base){$('on').hidden=false;look()}else{$('ask').hidden=false;$('ask').onsubmit=e=>{e.preventDefault();location.href='/'+$('code').value.trim().toLowerCase()}}
+</script></html>
