@@ -21,12 +21,20 @@ modprobe -a vfat nls_cp437 nls_iso8859-1 nls_utf8 sd_mod evdev loop squashfs usb
 modprobe -a i2c_i801 i2c_piix4 intel_lpss_pci intel_lpss_acpi idma64 i2c_designware_pci pinctrl_alderlake pinctrl_meteorlake rmi_smbus hid_rmi elan_i2c i2c_hid_acpi hid_multitouch psmouse 2>/dev/null
 load; mdev -df 2>/dev/null &
 
-# Find our stick by its name. Slow USB ports can take a few seconds to wake up.
-say 45 "Finding your stick"
+# On a PC's own drive, Wisp is a folder inside another Linux. Open that folder and nothing else.
+case "$opt" in *wisp.disk=*) u=${opt#*wisp.disk=}; u=${u%% *}; say 45 "Opening Wisp's folder"; modprobe -a nvme ahci ext4 2>/dev/null; mkdir -p /run/m /disk; n=0
+  while [ $n -lt 150 ]; do
+    d=$(blkid 2>/dev/null | grep " UUID=\"$u\"" | head -n1 | cut -d: -f1)
+    if [ -n "$d" ] && mount -t ext4 -o rw,noatime "$d" /run/m 2>/dev/null; then mount --bind /run/m/wisp /disk && mount --bind /disk/usb /usb && : > /run/disk; umount /run/m; break; fi
+    [ $((n % 10)) = 5 ] && load; usleep 100000; n=$((n+1))
+  done;;
+esac
+# Otherwise find our stick by its name. Slow USB ports can take a few seconds to wake up.
+[ -e /run/disk ] || say 45 "Finding your stick"
 n=0
-while [ $n -lt 250 ]; do
+while [ ! -e /run/disk ] && [ $n -lt 250 ]; do
   d=$(blkid 2>/dev/null | grep 'LABEL="WISP"' | head -n1 | cut -d: -f1)
-  [ -n "$d" ] && mount -t vfat -o rw,noatime,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && break
+  [ -n "$d" ] && mount -t vfat -o rw,noatime,uid=1000,gid=1000,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && break
   [ $((n % 10)) = 5 ] && load
   [ $n = 80 ] && say 50 "Still looking for your stick. Some USB ports are slow to start."
   usleep 100000; n=$((n+1))
@@ -68,7 +76,7 @@ while :; do
   /bin/wisp 2>/tmp/wisp.log; r=$?
   case $r in
     10|11) sync; umount /media/* 2>/dev/null; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; sync
-           mount -o remount,ro /usb 2>/dev/null; umount /usb 2>/dev/null
+           umount /data 2>/dev/null; mount -o remount,ro /usb 2>/dev/null; umount /usb 2>/dev/null; umount /disk 2>/dev/null
            [ $r = 10 ] && poweroff -f; reboot -f ;;
     1) cat /tmp/wisp.log; echo "Starting a plain text prompt instead."; setsid cttyhack sh ;;
   esac

@@ -16,6 +16,8 @@ def close(s):
                 if q and q not in out: out.add(q); st.append(q)
     return out
 core=close(core); full=close(core|extra)
+core|=close(pick([r'kernel/fs/(ext4|jbd2|mbcache)',r'kernel/drivers/nvme/host/nvme(-core)?\.',r'kernel/(lib|arch/x86/lib|crypto)/crc']))   # for a Wisp on the PC's own drive
+full|=core
 for base,s in ((f'{o}/root/lib/modules/{kv}',core),(f'{o}/drv/modules/{kv}',full)):
     for p in s:
         d=f'{base}/'+p.replace('.ko.xz','.ko'); os.makedirs(os.path.dirname(d),exist_ok=True)

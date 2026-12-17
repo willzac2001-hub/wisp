@@ -2,7 +2,9 @@
 # Applies the address the router gave us.
 case "$1" in
   deconfig) ip addr flush dev "$interface" ;;
-  bound|renew)
+  renew) # the same address again: leave everything that is connected alone
+    ip addr show dev "$interface" | grep -q " $ip/" && exit 0; exec "$0" bound ;;
+  bound)
     ip addr flush dev "$interface"; ip addr add "$ip/${mask:-24}" dev "$interface"
     m=10; [ -e "/sys/class/net/$interface/phy80211" ] && m=20
     for r in $router; do ip route add default via "$r" dev "$interface" metric $m; break; done

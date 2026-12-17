@@ -10,7 +10,7 @@ const LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 #[derive(Clone)] struct Offer { id: u32, path: PathBuf, name: String, size: u64 }
 #[derive(Clone)] struct Got { path: PathBuf, name: String, size: u64 }
 #[derive(Default)] struct Now { offers: Vec<Offer>, got: Vec<Got>, /** files arriving: number, name, done, total */ coming: Vec<(u32, String, u64, u64)>, line: String, last: Option<Instant> }
-struct Hub { code: String, port: u16, stop: AtomicBool, guesses: AtomicU32, busy: AtomicUsize, next: AtomicU32, now: Mutex<Now> }
+struct Hub { code: String, port: u16, stop: AtomicBool, guesses: AtomicU32, busy: AtomicUsize, next: AtomicU32, /** how many times another device has reached us */ calls: AtomicU32, now: Mutex<Now> }
 
 fn code() -> Option<String> { use ring::rand::SecureRandom; let r = ring::rand::SystemRandom::new(); let mut o = String::new(); while o.len() < 6 { let mut b = [0u8; 16]; r.fill(&mut b).ok()?; for x in b { if (x as usize) < 256 / LETTERS.len() * LETTERS.len() && o.len() < 6 { o.push(LETTERS[x as usize % LETTERS.len()] as char) } } } Some(o) }
 /// This PC's address on the network. (Nothing is sent: it only asks Linux which way it would go.)
@@ -32,10 +32,10 @@ fn say(c: &mut TcpStream, code: &str, t: &str) { let _ = reply(c, code, "text/pl
 impl Hub {
     fn open() -> Result<Arc<Hub>, String> {
         let l = TcpListener::bind("0.0.0.0:8080").or_else(|_| TcpListener::bind("0.0.0.0:0")).map_err(|e| e.to_string())?; l.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let h = Arc::new(Hub { code: code().ok_or("no random numbers available")?, port: l.local_addr().map_err(|e| e.to_string())?.port(), stop: AtomicBool::new(false), guesses: AtomicU32::new(0), busy: AtomicUsize::new(0), next: AtomicU32::new(1), now: Mutex::new(Now { last: Some(Instant::now()), ..Default::default() }) }); let me = h.clone();
+        let h = Arc::new(Hub { code: code().ok_or("no random numbers available")?, port: l.local_addr().map_err(|e| e.to_string())?.port(), stop: AtomicBool::new(false), guesses: AtomicU32::new(0), busy: AtomicUsize::new(0), next: AtomicU32::new(1), calls: AtomicU32::new(0), now: Mutex::new(Now { last: Some(Instant::now()), ..Default::default() }) }); let me = h.clone();
         std::thread::Builder::new().stack_size(128 << 10).spawn(move || { use std::os::fd::AsRawFd;
             while !me.stop.load(Relaxed) { let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 }; unsafe { libc::poll(&mut p, 1, 500); }
-                let Ok((mut c, _)) = l.accept() else { continue }; let _ = c.set_nonblocking(false); let _ = c.set_read_timeout(Some(Duration::from_secs(20))); let _ = c.set_write_timeout(Some(Duration::from_secs(30)));
+                let Ok((mut c, _)) = l.accept() else { continue }; if me.calls.fetch_add(1, Relaxed) == 0 { wake() } let _ = c.set_nonblocking(false); let _ = c.set_read_timeout(Some(Duration::from_secs(20))); let _ = c.set_write_timeout(Some(Duration::from_secs(30)));
                 if me.busy.fetch_add(1, Relaxed) >= 16 { me.busy.fetch_sub(1, Relaxed); say(&mut c, "503 Busy", "Wisp is busy, try again in a moment."); continue }
                 let h = me.clone(); if std::thread::Builder::new().stack_size(256 << 10).spawn(move || { h.serve(&mut c); let _ = c.shutdown(std::net::Shutdown::Write); let _ = c.set_read_timeout(Some(Duration::from_millis(500))); let t = Instant::now(); let mut b = [0u8; 16384]; while t.elapsed().as_secs() < 3 { if !matches!(c.read(&mut b), Ok(n) if n > 0) { break } } h.busy.fetch_sub(1, Relaxed); }).is_err() { me.busy.fetch_sub(1, Relaxed); } }
         }).map_err(|e| e.to_string())?; Ok(h)
@@ -82,9 +82,9 @@ impl Hub {
 pub fn sweep() { for e in std::fs::read_dir(files::home().join("Documents")).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if n.starts_with("~arriving-") && n.ends_with(".tmp") { let _ = std::fs::remove_file(e.path()); } } }
 
 #[derive(Clone, Copy, PartialEq)] enum Act { Tick(usize), Open(usize), Again, Net, Files }
-pub struct Share { hub: Result<Arc<Hub>, String>, rows: Vec<files::Entry>, /** offered from somewhere other than Documents */ extra: Vec<PathBuf>, hits: Hits<Act>, scroll: i32, qr: Option<(String, qrcodegen::QrCode)>, addr: Option<IpAddr>, said: usize }
+pub struct Share { hub: Result<Arc<Hub>, String>, rows: Vec<files::Entry>, /** offered from somewhere other than Documents */ extra: Vec<PathBuf>, hits: Hits<Act>, scroll: i32, qr: Option<(String, qrcodegen::QrCode)>, addr: Option<IpAddr>, said: usize, since: Instant, read: Instant }
 impl Share {
-    pub fn new(p: Option<PathBuf>) -> Share { sweep(); let mut s = Share { hub: Hub::open(), rows: vec![], extra: vec![], hits: Hits::default(), scroll: 0, qr: None, addr: address(), said: 0 }; if let Some(p) = p { s.add(p) } s.load(); s }
+    pub fn new(p: Option<PathBuf>) -> Share { sweep(); let mut s = Share { hub: Hub::open(), rows: vec![], extra: vec![], hits: Hits::default(), scroll: 0, qr: None, addr: address(), said: 0, since: Instant::now(), read: Instant::now() }; if let Some(p) = p { s.add(p) } s.load(); s }
     /// Offer a file straight away (from Files or the Terminal).
     pub fn add(&mut self, p: PathBuf) { if let Ok(h) = &self.hub { h.offer(&p, true) } if p.parent() != Some(&files::home().join("Documents")) && !self.extra.contains(&p) { self.extra.push(p) } self.load() }
     fn load(&mut self) { let mut v: Vec<_> = files::list(&files::home().join("Documents")).into_iter().filter(|e| !e.dir).collect(); v.sort_by(|a, b| b.time.cmp(&a.time)); let mut x: Vec<_> = self.extra.iter().filter_map(|p| { let m = std::fs::metadata(p).ok()?; Some(files::Entry { name: p.file_name()?.to_string_lossy().into(), path: p.clone(), dir: false, size: m.len(), time: 0 }) }).collect(); x.extend(v); self.rows = x;
@@ -105,9 +105,11 @@ impl App for Share {
         else if let Some(u) = self.url() {
             para(c, &mut y, "Scan this with your phone's camera. It must be on the same Wi-Fi as Wisp.", ui(14.0), col::soft(), w, x); y += s(2);
             if self.qr.as_ref().map_or(true, |q| q.0 != u) { self.qr = qrcodegen::QrCode::encode_text(&u, qrcodegen::QrCodeEcc::Medium).ok().map(|q| (u.clone(), q)) }
-            if let Some((_, q)) = &self.qr { let n = q.size(); let px = ((w.min(a.y + a.h - y - s(150))) / (n + 8)).max(2); let side = px * (n + 8); c.round(Rect::new(x, y, side, side), s(8), 0xffffffff); for j in 0..n { for i in 0..n { if q.get_module(i, j) { c.fill(Rect::new(x + (i + 4) * px, y + (j + 4) * px, px, px), 0xff000000) } } } y += side + s(24); }
+            if let Some((_, q)) = &self.qr { let n = q.size(); let px = ((w.min(a.y + a.h - y - s(250))) / (n + 8)).max(2); let side = px * (n + 8); c.round(Rect::new(x, y, side, side), s(8), 0xffffffff); for j in 0..n { for i in 0..n { if q.get_module(i, j) { c.fill(Rect::new(x + (i + 4) * px, y + (j + 4) * px, px, px), 0xff000000) } } } y += side + s(24); }
             let h = self.hub.as_ref().unwrap(); para(c, &mut y, "Or on another PC, open this in a browser:", ui(13.0), col::soft(), w, x); c.text_fit(x as f32, y as f32 + sf(2.0), &format!("{}:{}", self.addr.unwrap(), h.port), ui(17.0).b(), col::ink(), w as f32); y += s(26); let z = c.text(x as f32, y as f32 + sf(2.0), "and type the code  ", ui(13.0), col::soft()); let _ = z; c.text(x as f32 + width("and type the code  ", ui(13.0)), y as f32 + sf(2.0), &h.code, ui(17.0).b(), col::ink()); y += s(30);
-            para(c, &mut y, "This only works while this window is open.", ui(12.5), col::faint(), w, x);
+            if h.calls.load(Relaxed) > 0 { para(c, &mut y, "Connected. Another device has opened the page.", ui(13.0).b(), col::acc(), w, x) }
+            else if self.since.elapsed().as_secs() > 20 { para(c, &mut y, "Nothing has reached Wisp yet. If the phone's page won't load:", ui(13.0).b(), col::ink(), w, x); for t in ["1. Check the phone is on the same Wi-Fi as Wisp, with any VPN off.", "2. Guest, work and some home Wi-Fi keeps devices apart. Turn on the phone's hotspot and join that from Wisp.", "3. The address must start with http, not https."] { para(c, &mut y, t, ui(12.5), col::soft(), w, x) } }
+            else { para(c, &mut y, "This only works while this window is open.", ui(12.5), col::faint(), w, x) }
         } else { para(c, &mut y, "Wisp isn't connected to a network. Join the same Wi-Fi as your phone, or turn on your phone's hotspot and join that.", ui(14.0), col::soft(), w, x); chip(&mut self.hits, c, y, "Choose Wi-Fi", Act::Net) }
         // the right side: what's arrived, then what's on offer
         let x = left.x + lw + s(24); let w = a.w - lw - s(48); let mut y = a.y + s(40); let (got, coming, offers, line) = self.hub.as_ref().map(|h| { let n = h.now.lock().unwrap(); (n.got.clone(), n.coming.clone(), n.offers.iter().map(|o| o.path.clone()).collect::<Vec<_>>(), if h.off() { String::new() } else { n.line.clone() }) }).unwrap_or_default(); let f = ui(14.0); let rh = s(36);
@@ -130,14 +132,15 @@ impl App for Share {
             Event::Down { x, y, right: false, .. } => { match self.hits.at(x, y) {
                 Some(Act::Tick(i)) => if let (Ok(h), Some(r)) = (&self.hub, self.rows.get(i)) { let on = h.now.lock().unwrap().offers.iter().any(|o| o.path == r.path); h.offer(&r.path, !on) },
                 Some(Act::Open(i)) => if let Some(g) = self.hub.as_ref().ok().and_then(|h| h.now.lock().unwrap().got.get(i).cloned()) { cx.cmds.push(Cmd::File(g.path)) },
-                Some(Act::Again) => { let keep: Vec<PathBuf> = self.hub.as_ref().map(|h| h.now.lock().unwrap().offers.iter().map(|o| o.path.clone()).collect()).unwrap_or_default(); self.hub = Hub::open(); self.said = 0; if let Ok(h) = &self.hub { for p in keep { h.offer(&p, true) } } }
+                Some(Act::Again) => { let keep: Vec<PathBuf> = self.hub.as_ref().map(|h| h.now.lock().unwrap().offers.iter().map(|o| o.path.clone()).collect()).unwrap_or_default(); self.hub = Hub::open(); self.said = 0; self.since = Instant::now(); if let Ok(h) = &self.hub { for p in keep { h.offer(&p, true) } } }
                 Some(Act::Net) => cx.cmds.push(Cmd::SetPage(1)), Some(Act::Files) => cx.cmds.push(Cmd::Files), None => return false } true }
-            Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Wheel { dy, .. } => { self.scroll += dy; true } Event::Tick => { self.load(); true } _ => false,
+            Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Wheel { dy, .. } => { self.scroll += dy; true } Event::Tick => { if self.read.elapsed().as_secs() >= 4 { self.read = Instant::now(); self.load() } true } _ => false,
         }
     }
     fn hand(&mut self, p: PathBuf) { self.add(p) }
     /// About once a second, even behind other windows.
     fn background(&mut self, cx: &mut Cx) {
+        crate::power::busy(); // a napping Wi-Fi card can miss a phone that's trying to connect
         let a = address(); if a != self.addr { self.addr = a } let Ok(h) = &self.hub else { return }; if h.off() { return } let (n, name, idle) = { let s = h.now.lock().unwrap(); (s.got.len(), s.got.first().map(|g| g.name.clone()), s.coming.is_empty() && s.last.map_or(false, |t| t.elapsed().as_secs() > 1800)) };
         if n > self.said { cx.toast(if n - self.said == 1 { format!("“{}” arrived. It's in Documents.", name.unwrap_or_default()) } else { format!("{} files arrived. They're in Documents.", n - self.said) }); self.said = n } if idle { h.end("Stopped, because nothing had used it for half an hour.") }
     }

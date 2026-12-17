@@ -3,7 +3,7 @@
 # back, and shows other sticks under /media while they are plugged in.
 us=$(cat /run/stick); id=$(blkid "/dev/$us" 2>/dev/null | sed -n 's/.* UUID="\([^"]*\)".*/\1/p')
 while :; do
-  if [ -n "$id" ] && { [ -e /run/stick.gone ] || [ ! -e "/sys/class/block/$us" ]; }; then
+  if [ ! -e /run/disk ] && [ -n "$id" ] && { [ -e /run/stick.gone ] || [ ! -e "/sys/class/block/$us" ]; }; then
     if [ ! -e /run/stick.gone ]; then
       # Put an empty, read-only folder in its place, so nothing can be "saved" where it would be lost.
       : > /run/stick.gone; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; umount -l /usb; mount -t tmpfs -o ro,size=4k none /usb
@@ -11,7 +11,7 @@ while :; do
     d=$(blkid 2>/dev/null | grep "UUID=\"$id\"" | head -n1 | cut -d: -f1)
     if [ -n "$d" ]; then
       umount -l /usb
-      if mount -t vfat -o rw,noatime,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb; then
+      if mount -t vfat -o rw,noatime,uid=1000,gid=1000,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb; then
         us=${d#/dev/}; echo "$us" > /run/stick; pack=$(cat /run/pack 2>/dev/null)
         [ -f "$pack" ] && mount -t squashfs -o loop,ro "$pack" /drv && mount --bind /drv/modules /lib/modules && mount --bind /drv/firmware /lib/firmware
         rm -f /run/stick.gone

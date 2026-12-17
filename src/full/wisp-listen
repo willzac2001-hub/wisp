@@ -1,8 +1,12 @@
 #!/bin/sh
 # Carries out what Wisp asks while the browser is open.
 [ -p $HOME/.wisp-in ] || exit; exec 3<>$HOME/.wisp-in
-page() { echo 1 > /run/user/1000/on; swaymsg -q workspace number 1; }
+go() { /usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic "$@" >/dev/null 2>&1; }   # hands over to the Chromium that's open
 while read -r what with <&3; do
-  case $what in browser|open) page; if ! pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then WISP_FLAGS=$with wisp-chromium & elif [ $what = open ]; then /usr/lib/chromium/chromium --ozone-platform=wayland --password-store=basic "$with" >/dev/null 2>&1 & fi;;
-    app) wisp-app "$with" & ;; volume) wisp-sound "$with%";; quit) wisp-leave all;; esac
+  case $what in
+    browser|open) echo 1 > /run/user/1000/on; swaymsg -q workspace number 1
+      if ! pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then touch /run/user/1000/starting; WISP_FLAGS=$with wisp-chromium &
+      elif ! swaymsg -t get_tree | grep -q '"app_id": "chromium'; then go --new-window $with & elif [ $what = open ]; then go "$with" & fi;;
+    app) wisp-app "$with" & ;; web) pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null || touch /run/user/1000/starting; wisp-web "$with" & ;;
+    volume) wisp-sound "$with%";; quit) wisp-leave all;; esac
 done

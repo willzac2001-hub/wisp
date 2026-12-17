@@ -14,6 +14,7 @@ cp src/wisp/target/x86_64-unknown-linux-musl/release/wisp $R/bin/wisp; cp $A/wpa
 find $A/{musl,libnl3,libssl3,libcrypto3,dbus-libs,pcsc-lite-libs} \( -name 'libnl-3.so*' -o -name 'libnl-genl-3.so*' -o -name 'libssl.so*' -o -name 'libcrypto.so*' -o -name 'libdbus-1.so*' -o -name 'libpcsclite.so*' -o -name 'ld-musl*' -o -name 'libc.musl*' \) -exec cp -P {} $R/lib/ \;
 for f in network dhcp sticks full full-inner full-modprobe; do install -m755 src/system/$f $R/bin/$f; done; install -m755 src/system/init $R/init; install -m644 src/system/shrc $R/etc/shrc; install -m755 src/system/getupdate $R/getupdateWisp; ln -sf /getupdateWisp $R/getupdate
 mkdir -p $R/etc/boot; cp src/system/boot/* $R/etc/boot/; cp /usr/share/grub/ascii.pf2 $R/etc/boot/unicode.pf2; $R/bin/wisp art $R/etc/boot
+echo 'blacklist nvme' > $R/etc/modprobe.conf   # a PC's own drive is only ever opened on request
 echo 'root:x:0:0::/:/bin/sh' > $R/etc/passwd; echo 'root:x:0:' > $R/etc/group; : > $R/etc/resolv.conf; printf '%s\n' '$MODALIAS=.* 0:0 660 @modprobe -b "$MODALIAS"' '(null|zero|full|random|urandom|tty|ptmx) 0:0 666' 'dri/card.* 0:44 660' 'dri/render.* 0:106 666' 'snd/.* 0:29 660' > $R/etc/mdev.conf
 (cd $R && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -9 --check=crc32) > $O/start.img
 mksquashfs $O/drv $O/drivers.sfs -noappend -all-root -comp xz -Xbcj x86 -b 1M -quiet -no-progress

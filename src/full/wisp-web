@@ -1,0 +1,5 @@
+#!/bin/sh
+# Opens a web app in a window of its own, without tabs or an address bar, on the apps' page.
+h=${1#https://}; h=${h%%/*}; echo 2 > /run/user/1000/on; swaymsg -q workspace number 2
+swaymsg -t get_tree | grep -q "\"app_id\": \"chrome-$h" && { swaymsg -q "[app_id=\"^chrome-$h\"] focus"; exit; }
+WISP_FLAGS="--app=$1" exec wisp-chromium

@@ -1,4 +1,10 @@
 #!/bin/sh
-# Something closed. Show what's still open, or go back to Wisp for good if nothing is.
-if pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then echo 1 > /run/user/1000/on; swaymsg -q workspace number 1
-elif pgrep -u $(id -u) -f '^/run/app/' >/dev/null; then echo 2 > /run/user/1000/on; swaymsg -q workspace number 2; else swaymsg exit; fi
+# Something closed. Stay if this page still has a window, else show the other page, else go back to Wisp for good.
+me=$(id -u); R=/run/user/1000; i=0; show() { echo $1 > $R/on; swaymsg -q workspace number $1; exit; }
+while :; do
+  j=$(swaymsg -t get_tree) || exit; t=$(echo "$j" | grep -o '"app_id": "[^"]*'); a=$(echo "$t" | grep -c '"chromium'); b=$(echo "$t" | grep '"app_id": "' | grep -vc '"chromium'); pgrep -u $me -f '^/run/app/' >/dev/null && b=1
+  if [ "$(cat $R/on 2>/dev/null)" = 2 ]; then [ $b -gt 0 ] && exit; [ $a -gt 0 ] && show 1; else [ $a -gt 0 ] && exit; [ $b -gt 0 ] && show 2; fi
+  pgrep -u $me -f '^/usr/lib/chromium/chromium ' >/dev/null || break   # nothing left at all
+  i=$((i + 1)); if [ -e $R/starting ]; then [ $i -gt 240 ] && break; else [ $i -gt 20 ] && break; fi; sleep .5   # still opening, or still saving
+done
+pkill -TERM -o -u $me -f '^/usr/lib/chromium/chromium '; swaymsg exit

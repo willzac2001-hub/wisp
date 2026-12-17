@@ -37,6 +37,15 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Older classics as optional apps: Freedoom, and adventure games that are now free (ScummVM)
 - [ ] Try Will's own HTML5 games (Neon Orbit, Flora Defend)
 
+## 0.10.0
+- [x] Wisp on a PC's own drive, as a folder in an existing Linux, for the Acer (Mint + Windows). The work HP stays stick-only
+- [x] Home screen search, quick panel on the clock, screenshots, volume keys, low battery warnings
+- [x] Stremio Web in a window of its own. Its streaming server isn't included: server.js is closed source and downloaded from dl.strem.io
+- [x] Chromium can write to Documents (downloads were failing), Super+Tab after reopening
+- [x] Wi-Fi power saving only in Quiet on battery. DHCP renewals no longer drop the address
+- [ ] Send files didn't load on Will's phone (Acer, home router 192.168.0.1, mt7921e). Maybe power saving, maybe the router keeping devices apart. If it's the router: let Wisp make its own hotspot
+- The old USB 2 stick took 33 s to save 4.3 MB: that was the slowness on the Acer
+
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
 - Stremio: web.stremio.com in Chromium now; later an optional app that adds its streaming server (Stremio Service, GPL-2.0)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library

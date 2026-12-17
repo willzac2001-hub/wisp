@@ -1,3 +1,4 @@
 #!/bin/sh
-# What the screen opens with: an optional app if Wisp asked for one, otherwise Chromium.
-if [ -n "$WISP_APP" ]; then exec wisp-app "$WISP_APP"; fi; exec wisp-chromium
+# What the screen opens with: an optional app or a web app if Wisp asked for one, otherwise Chromium.
+touch /run/user/1000/starting; wisp-watch &
+case $WISP_APP in web:*) exec wisp-web "${WISP_APP#web:}";; ?*) exec wisp-app "$WISP_APP";; esac; exec wisp-chromium

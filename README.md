@@ -4,6 +4,7 @@
   - `web/js.rs`, `web/prelude.js`, `web/canvas.rs` JavaScript (QuickJS), what pages expect to find, and `<canvas>`
   - `apps.rs` the Apps folder
   - `games.rs` the four built-in games, `packs.rs` the Apps window and optional apps
+  - `host.rs` puts Wisp on a PC's own drive, in a folder inside the Linux there (`wisp.disk=UUID` on the kernel line makes `init` use it)
   - `share.rs` and `share.html` Send files: a tiny web server for a phone or another PC, only while its window is open
   - `desktop.rs`, `files.rs`, `settings.rs`, `input.rs`, `gfx.rs`, `ui.rs`, `main.rs` the rest
 - `full.rs` in there, `src/system/full*` and `src/full/` the optional full browser (Chromium in its own file, `full.sfs`)

@@ -19,6 +19,12 @@ USING IT
   Terminal: type help. To update: update   (first time: update from yourname/wisp)
   Wi-Fi: click "Offline" at the bottom right.
 
+ON THE PC'S OWN DRIVE (optional)
+  Settings, Updates, Put Wisp on this PC's own drive. It needs a Linux already there, such as Linux Mint, on an
+  ordinary unencrypted drive, and Secure Boot off. Wisp becomes a folder in it (/wisp) and an entry in its boot
+  menu. No partitions are changed. Your documents are then in /wisp/usb/Documents, which Linux can open too.
+  To remove it, start Wisp from a stick and use the same page.
+
 SEND FILES
   Send files on the home screen shows a code to scan with a phone. Its browser can then send files to Wisp and
   download the ones you tick. On another PC, type the address and code shown instead. Both must be on the same

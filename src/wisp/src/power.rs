@@ -10,11 +10,12 @@ pub fn read_battery() -> Option<(u32, bool)> { for e in std::fs::read_dir("/sys/
 /// Start the helper. Battery chips can be slow to answer, so they're asked here too rather than by the desktop.
 pub fn start() {
     if let Some(n) = crate::settings::num("charge_limit") { std::thread::spawn(move || set_limit(n.clamp(40, 100) as u32)); } if crate::settings::num("cpu_mode").unwrap_or(0) != 0 { set_mode(crate::settings::num("cpu_mode").unwrap_or(0)) }
-    let h = std::thread::spawn(|| { let mut was: Vec<(PathBuf, String)> = vec![]; let mut next = Instant::now(); loop {
+    let h = std::thread::spawn(|| { let mut was: Vec<(PathBuf, String)> = vec![]; let mut nic = Instant::now(); let mut next = Instant::now(); loop {
         let t0 = match T.get() { Some(t) => t.1, None => { std::thread::park_timeout(Duration::from_millis(50)); continue } };
         let want = HOLD.load(Relaxed) || (t0.elapsed().as_millis() as u64) < UNTIL.load(Relaxed);
-        if RESET.swap(false, Relaxed) { was.clear(); if ON.swap(false, Relaxed) { continue } } if want != ON.load(Relaxed) { ON.store(want, Relaxed); if want { was = fast() } else { for (p, v) in was.drain(..) { let _ = std::fs::write(p, v); } } wifi_saving(!want) }
+        if RESET.swap(false, Relaxed) { was.clear(); if ON.swap(false, Relaxed) { continue } } if want != ON.load(Relaxed) { ON.store(want, Relaxed); if want { was = fast() } else { for (p, v) in was.drain(..) { let _ = std::fs::write(p, v); } } wifi_saving(!want && crate::settings::num("cpu_mode") == Some(2) && battery().map_or(false, |b| !b.1)) }
         let seen = (t0.elapsed().as_millis() as u64) < WATCH.load(Relaxed); if seen { let i = gather(); let mut o = INFO.lock().unwrap(); if o.as_ref() != Some(&i) { *o = Some(i); crate::ui::wake() } }
+        if nic <= Instant::now() { nic = Instant::now() + Duration::from_secs(20); if !(crate::settings::num("cpu_mode") == Some(2) && battery().map_or(false, |b| !b.1)) { wifi_saving(false) } }
         if next <= Instant::now() { next = Instant::now() + Duration::from_secs(20); let b = read_battery(); *BATT.lock().unwrap() = b; let _ = std::fs::write("/run/waits.txt", crate::perf::waits() + &describe()); }
         std::thread::park_timeout(if seen { Duration::from_millis(1500) } else if want { Duration::from_millis(500) } else { next.saturating_duration_since(Instant::now()).max(Duration::from_millis(20)) });
     } }); let _ = T.set((h.thread().clone(), Instant::now())); h.thread().unpark()

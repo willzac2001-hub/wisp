@@ -1,0 +1,3 @@
+#!/bin/sh
+# Print Screen: a picture of the screen, saved in Documents.
+cd $HOME/Documents && grim "Screenshot $(date '+%Y-%m-%d %H.%M.%S').png"

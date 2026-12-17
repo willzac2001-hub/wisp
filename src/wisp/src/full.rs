@@ -26,6 +26,7 @@ pub fn free(p: &Path) -> u64 { let mut s: libc::statvfs = unsafe { std::mem::zer
 /// Turn the unused part of the Wisp stick into extra space. Only ever done to a stick that carries Wisp's own mark,
 /// with nothing but Wisp's one partition on it.
 fn make_space() -> Result<(), String> {
+    if crate::host::inside() { return if script(&["space"]) == 0 && mounted() { Ok(()) } else { Err("Wisp's folder on this PC couldn't be opened".into()) } }
     let part = std::fs::read_to_string("/run/stick").unwrap_or_default().trim().to_string(); if part.is_empty() || files::away() { return Err("the Wisp stick isn't plugged in".into()) }
     let sys = std::fs::canonicalize(format!("/sys/class/block/{part}")).map_err(|e| e.to_string())?; let disk = sys.parent().and_then(|p| p.file_name()).ok_or("no disk")?.to_string_lossy().to_string(); if std::fs::read_to_string(sys.join("partition")).unwrap_or_default().trim() != "1" { return Err("this isn't a standard Wisp stick".into()) }
     let sectors: u64 = std::fs::read_to_string(format!("/sys/class/block/{disk}/size")).ok().and_then(|s| s.trim().parse().ok()).ok_or("can't tell how big the stick is")?;
@@ -72,7 +73,7 @@ pub fn remove(all: bool) -> String { if STATE.lock().unwrap().busy { return "It'
 pub fn clean(u: &str) -> String { u.chars().filter(|c| !c.is_whitespace() && !c.is_control() && !"\"'`$\\*?[]".contains(*c)).collect() }
 /// The child process that shows it. Wisp must have let go of the screen and keyboard.
 pub fn open(url: &str) -> std::io::Result<std::process::Child> {
-    let app = url.strip_prefix("app:").and_then(crate::packs::known).map_or("", |a| a.id);
+    let app = url.strip_prefix("app:").and_then(crate::packs::known).map_or(String::new(), |a| a.web.map_or(a.id.into(), |w| format!("web:{w}")));
     let z = crate::clock::ZONES.get(settings::num("zone").unwrap_or(0) as usize).map_or("Europe/London", |z| z.2); let url: String = if url.starts_with("http://") || url.starts_with("https://") { clean(url) } else { String::new() };
     std::process::Command::new("/bin/full").arg("run").env("WISP_APP", app).env("WISP_FLAGS", url).env("WISP_RAM", if crate::ram::ready() { "1" } else { "" }).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).env("WISP_BAR", if settings::num("full_bar").unwrap_or(1) == 0 { "invisible" } else { "dock" }).env("WISP_BAR_BG", format!("{:06x}", crate::theme::bar() & 0xffffff)).env("WISP_BAR_FG", format!("{:06x}", crate::theme::bar_txt() & 0xffffff)).env("WISP_BAR_HI", format!("{:06x}", crate::theme::bar_hi() & 0xffffff)).spawn()
 }

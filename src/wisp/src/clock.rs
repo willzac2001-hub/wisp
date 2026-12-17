@@ -7,4 +7,14 @@ const MON: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
 const DAY: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 pub fn hm() -> String { let t = local(now()); if crate::settings::num("clock12") == Some(1) { format!("{}:{:02} {}", (t.tm_hour + 11) % 12 + 1, t.tm_min, if t.tm_hour < 12 { "am" } else { "pm" }) } else { format!("{:02}:{:02}", t.tm_hour, t.tm_min) } }
 pub fn date() -> String { let t = local(now()); format!("{} {} {}", DAY[t.tm_wday as usize % 7], t.tm_mday, MON[t.tm_mon as usize % 12]) }
+/// A calendar month, some months away from this one: (weekday of the 1st with Monday as 0, days in it, today if it's this month, its name).
+pub fn month(off: i32) -> (i32, i32, Option<i32>, String) {
+    let t = local(now()); let n = (t.tm_year + 1900) * 12 + t.tm_mon + off; let (y, m) = (n.div_euclid(12), n.rem_euclid(12)); let leap = y % 4 == 0 && y % 100 != 0 || y % 400 == 0; let days = [31, 28 + leap as i32, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m as usize];
+    let (a, b) = if m < 2 { (y - 1, m + 13) } else { (y, m + 1) }; let w = (1 + 13 * (b + 1) / 5 + a + a / 4 - a / 100 + a / 400) % 7; // Zeller: 0 is Saturday
+    let long = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; ((w + 5) % 7, days, if off == 0 { Some(t.tm_mday) } else { None }, format!("{} {y}", long[m as usize]))
+}
 pub fn stamp(t: i64) -> String { let t = local(t); format!("{} {} {}, {:02}:{:02}", t.tm_mday, MON[t.tm_mon as usize % 12], t.tm_year + 1900, t.tm_hour, t.tm_min) }
+#[cfg(test)]
+mod tests { use super::*;
+    #[test] fn months_line_up() { let t = local(now()); let here = (t.tm_year + 1900) * 12 + t.tm_mon; for (y, m, w, d) in [(2026, 12, 1, 31), (2024, 2, 3, 29), (2027, 1, 4, 31), (2000, 2, 1, 29), (2100, 2, 0, 28)] { let g = month(y * 12 + m - 1 - here); assert_eq!((g.0, g.1), (w, d), "{y}-{m}") } }
+}
