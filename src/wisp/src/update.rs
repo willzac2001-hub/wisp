@@ -29,14 +29,14 @@ pub fn check() -> Result<News, String> {
 fn hash(p: &std::path::Path) -> Option<String> { let mut f = std::fs::File::open(p).ok()?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut b = vec![0; 1 << 18]; loop { let n = f.read(&mut b).ok()?; if n == 0 { break } c.update(&b[..n]) } Some(c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()) }
 /// Download one file and check it. `on` hears how much has arrived. The caller deletes `p` if this fails.
 pub fn fetch(url: &str, p: &std::path::Path, size: u64, want: &str, on: &dyn Fn(u64)) -> Result<(), String> {
-    let e = |e: std::io::Error| format!("Couldn't write to the stick: {e}"); let name = url.rsplit('/').next().unwrap_or(url);
+    let e = |e: std::io::Error| format!("Couldn't save the update: {e}"); let name = url.rsplit('/').next().unwrap_or(url);
     let mut r = crate::web::net::big().get(url).call().map_err(|e| format!("The download failed: {e}"))?; if r.status().as_u16() != 200 { return Err(format!("{name} is missing from the update (error {}).", r.status().as_u16())) }
     let mut f = std::fs::File::create(p).map_err(e)?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut s = r.body_mut().with_config().limit(size + 1).reader(); let mut b = vec![0; 1 << 17]; let mut have = 0u64;
     loop { let k = s.read(&mut b).map_err(|e| format!("The download stopped: {e}"))?; if k == 0 { break } f.write_all(&b[..k]).map_err(e)?; c.update(&b[..k]); have += k as u64; on(have) }
     f.sync_all().map_err(e)?; let h: String = c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect(); if have != size || h != want { return Err(format!("{name} arrived damaged, so nothing was changed. Try again.")) } Ok(())
 }
 pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
-    let d = dir(); let e = |e: std::io::Error| format!("Couldn't write to the stick: {e}"); if !d.join("start.img").exists() { return Err("This isn't running from a Wisp stick.".into()) }
+    let d = dir(); let e = |e: std::io::Error| format!("Couldn't save the update: {e}"); if !d.join("start.img").exists() { return Err("This isn't running from a Wisp stick or drive.".into()) }
     say("Checking what changed…".into(), 0.0); let todo: Vec<_> = n.files.iter().filter(|f| hash(&d.join(&f.0)).as_deref() != Some(&f.2)).collect(); let total: u64 = todo.iter().map(|f| f.1).sum(); let mut got = 0u64; if todo.is_empty() { return Err("Those parts are already installed. Restart to use them.".into()) }
     for (name, size, want) in todo.iter().copied() {
         let p = d.join(format!("new-{name}")); let r = fetch(&format!("{}/{name}", base()?), &p, *size, want, &|have| say(format!("Downloading {:.1} of {:.1} MB", (got + have) as f64 / 1e6, total as f64 / 1e6), (got + have) as f32 / total.max(1) as f32)); if r.is_ok() { got += size }

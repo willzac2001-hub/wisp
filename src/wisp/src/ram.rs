@@ -26,7 +26,7 @@ pub fn warm() {
 fn load() -> Result<(), String> {
     let e = |e: std::io::Error| e.to_string(); let t0 = Instant::now(); full::script(&["ram"]); let _g = STICK.lock().unwrap(); let kept = full::script(&["space"]) == 0 && full::mounted(); let r = (|| {
         if !Path::new(PACK).exists() {
-            let src = [PathBuf::from("/data/full.sfs"), files::home().join("wisp/full.sfs")].into_iter().find(|p| p.exists()).ok_or("it isn't on the stick")?; let mut f = std::fs::File::open(&src).map_err(e)?; let size = f.metadata().map_err(e)?.len(); let part = format!("{PACK}.part"); let mut o = std::fs::File::create(&part).map_err(e)?; let mut b = vec![0u8; 1 << 20]; let mut have = 0u64;
+            let src = [PathBuf::from("/data/full.sfs"), files::home().join("wisp/full.sfs")].into_iter().find(|p| p.exists()).ok_or("it isn't in storage")?; let mut f = std::fs::File::open(&src).map_err(e)?; let size = f.metadata().map_err(e)?.len(); let part = format!("{PACK}.part"); let mut o = std::fs::File::create(&part).map_err(e)?; let mut b = vec![0u8; 1 << 20]; let mut have = 0u64;
             loop { let n = f.read(&mut b).map_err(e)?; if n == 0 { break } o.write_all(&b[..n]).map_err(e)?; have += n as u64; DONE.store((have * 1000 / size.max(1)).min(999) as u32, Relaxed); if !WANTED.load(Relaxed) { std::thread::sleep(Duration::from_millis(8)) } if files::away() { return Err("the stick was unplugged".into()) } }
             if have != size { return Err("it was only partly read".into()) } std::fs::rename(&part, PACK).map_err(e)?;
         } DONE.store(1000, Relaxed);
@@ -68,7 +68,7 @@ pub fn save() -> Result<(), String> {
     let e = |e: std::io::Error| e.to_string(); let snap = Path::new("/ram/snap"); let _ = std::fs::remove_dir_all(snap); let t0 = Instant::now();
     let (mut now, new) = { let _s = Still::new(); let now = scan(home); let new: Vec<PathBuf> = now.iter().filter(|(p, m)| old.get(*p) != Some(m)).map(|x| x.0.clone()).collect(); let mut ok = vec![]; for p in &new { let to = snap.join(p); if let Some(d) = to.parent() { std::fs::create_dir_all(d).map_err(e)? } match std::fs::copy(home.join(p), &to) { Ok(_) => ok.push(p.clone()), Err(x) if x.kind() == std::io::ErrorKind::NotFound => {} Err(x) => return Err(x.to_string()) } } (now, ok) }; let still = t0.elapsed();
     let have: HashSet<&PathBuf> = new.iter().collect(); let lost: Vec<PathBuf> = now.iter().filter(|(p, m)| old.get(*p) != Some(m) && !have.contains(p)).map(|x| x.0.clone()).collect(); for p in lost { now.remove(&p); } let gone: Vec<PathBuf> = old.keys().filter(|p| !now.contains_key(*p)).cloned().collect(); let size: u64 = new.iter().filter_map(|p| now.get(p)).map(|m| m.1).sum();
-    let _g = STICK.lock().unwrap_or_else(|e| e.into_inner()); if full::script(&["space"]) != 0 || !full::mounted() { return Err("the browser's part of the stick couldn't be opened".into()) }
+    let _g = STICK.lock().unwrap_or_else(|e| e.into_inner()); if full::script(&["space"]) != 0 || !full::mounted() { return Err("the browser's storage couldn't be opened".into()) }
     let r = commit(snap, Path::new(KEPT), Path::new(LIST), &new, &gone).map_err(e); full::script(&["leave"]); let _ = std::fs::remove_dir_all(snap); r?; *SAVED.lock().unwrap() = Some(now);
     log(&format!("saved {} files, {:.1} MB, held still {} ms, took {:.1} s", new.len(), size as f64 / 1e6, still.as_millis(), t0.elapsed().as_secs_f32())); Ok(())
 }

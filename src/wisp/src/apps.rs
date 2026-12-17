@@ -31,17 +31,17 @@ pub fn can(p: &Path) -> bool { p.extension().map_or(false, |e| e.eq_ignore_ascii
 
 fn copy(from: &Path, to: &Path, left: &mut u64) -> Result<(), String> {
     if from.is_dir() { std::fs::create_dir_all(to).map_err(|e| e.to_string())?; for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() { if e.file_type().map_or(true, |t| t.is_symlink()) { continue } copy(&e.path(), &to.join(e.file_name()), left)? } return Ok(()) }
-    let n = std::fs::metadata(from).map_err(|e| e.to_string())?.len(); if n > *left { return Err("there isn't enough room on the stick".into()) } *left -= n; std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
+    let n = std::fs::metadata(from).map_err(|e| e.to_string())?.len(); if n > *left { return Err("there isn't enough room in storage".into()) } *left -= n; std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
 }
 fn unzip(b: &[u8], to: &Path, left: &mut u64) -> Result<(), String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(b)).map_err(|_| "that zip file is damaged")?; if z.len() > 20000 { return Err("that zip has too many files in it".into()) }
     for i in 0..z.len() { let mut f = z.by_index(i).map_err(|e| e.to_string())?; let Some(n) = f.enclosed_name() else { continue }; if n.starts_with("__MACOSX") { continue } let p = to.join(n); if f.is_dir() { std::fs::create_dir_all(&p).map_err(|e| e.to_string())?; continue } if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())? }
-        let mut o = std::fs::File::create(&p).map_err(|e| e.to_string())?; let n = std::io::copy(&mut std::io::Read::take(&mut f, *left + 1), &mut o).map_err(|e| e.to_string())?; if n > *left { return Err("there isn't enough room on the stick".into()) } *left -= n } Ok(())
+        let mut o = std::fs::File::create(&p).map_err(|e| e.to_string())?; let n = std::io::copy(&mut std::io::Read::take(&mut f, *left + 1), &mut o).map_err(|e| e.to_string())?; if n > *left { return Err("there isn't enough room in storage".into()) } *left -= n } Ok(())
 }
 fn room() -> u64 { let mut s: libc::statvfs = unsafe { std::mem::zeroed() }; let p = std::ffi::CString::new(home().to_string_lossy().as_bytes()).unwrap(); if unsafe { libc::statvfs(p.as_ptr(), &mut s) } == 0 { (s.f_bavail as u64 * s.f_frsize as u64).saturating_sub(16 << 20) } else { 0 } }
 /// Copy a file, folder or zip into Apps. Returns the new app.
 pub fn add(p: &Path) -> Result<AppFile, String> {
-    if files::away() { return Err("the Wisp stick is unplugged".into()) } let zip = p.extension().map_or(false, |e| e.eq_ignore_ascii_case("zip")); if !zip { match look(p) { None => return Err("that isn't an app. Wisp can add HTML files, folders or zips with an HTML page in, and self-contained Linux programs".into()), Some(Kind::No(e)) => return Err(e), _ => {} } }
+    if files::away() { return Err("Wisp's storage is unplugged".into()) } let zip = p.extension().map_or(false, |e| e.eq_ignore_ascii_case("zip")); if !zip { match look(p) { None => return Err("that isn't an app. Wisp can add HTML files, folders or zips with an HTML page in, and self-contained Linux programs".into()), Some(Kind::No(e)) => return Err(e), _ => {} } }
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?; let n = if zip || p.is_dir() { p.file_stem() } else { p.file_name() }.unwrap_or_default().to_string_lossy().to_string(); let to = files::free_name(&dir(), &n); let mut left = room();
     let r = if zip { std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| unzip(&b, &to, &mut left)) } else { copy(p, &to, &mut left) }; unsafe { libc::sync() }
     let kind = r.and_then(|_| match look(&to) { Some(Kind::No(e)) => Err(e), Some(k) => Ok(k), None => Err("there's no HTML page or runnable program in it".into()) }); match kind { Ok(kind) => Ok(AppFile { name: if to.is_dir() { to.file_name() } else { to.file_stem() }.unwrap_or_default().to_string_lossy().into(), path: to, kind }), Err(e) => { remove(&to); Err(e) } }

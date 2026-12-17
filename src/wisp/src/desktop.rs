@@ -53,7 +53,7 @@ impl Desktop {
     }
     fn leave(&mut self, e: Exit) {
         // With the stick out there's nowhere to keep unsaved work, so check first.
-        if files::away() && !self.warned && self.wins.iter().any(|w| w.unsaved()) { self.warned = true; self.say("Plug the Wisp stick back in first, or unsaved work will be lost. Choose again to carry on anyway.".into()); return }
+        if files::away() && !self.warned && self.wins.iter().any(|w| w.unsaved()) { self.warned = true; self.say("Plug Wisp's stick back in first, or unsaved work will be lost. Choose again to carry on anyway.".into()); return }
         for w in &mut self.wins { let _ = catch_unwind(AssertUnwindSafe(|| w.emergency_save())); } self.exit = Some(e) }
     pub fn run_cmds(&mut self) {
         for c in std::mem::take(&mut self.cx.cmds) { match c {

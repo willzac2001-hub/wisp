@@ -15,6 +15,16 @@ pub fn places() -> Vec<Place> {
 }
 /// Places that make sense for saving documents.
 pub fn stores() -> Vec<Place> { places().into_iter().filter(|p| p.path != crate::apps::dir()).collect() }
+/// A short, friendly name for the drive Wisp keeps everything on: "Kingston SSD", "SanDisk stick".
+pub fn drive() -> &'static str { static N: std::sync::OnceLock<String> = std::sync::OnceLock::new(); N.get_or_init(|| {
+    let rd = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default().trim().to_string(); let part = rd("/run/stick".into()); let d = std::fs::canonicalize(format!("/sys/class/block/{part}")).ok().and_then(|p| p.parent().map(|p| p.to_path_buf())); let Some(d) = d.filter(|d| !part.is_empty() && d.join("queue").exists()) else { return "storage".into() };
+    drive_name(&format!("{} {}", rd(d.join("device/vendor")), rd(d.join("device/model"))), if !crate::host::inside() { "stick" } else if rd(d.join("queue/rotational")) == "1" { "drive" } else { "SSD" }) }) }
+fn drive_name(model: &str, kind: &str) -> String {
+    let w = model.split_whitespace().find(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic()) && !["USB", "ATA", "GENERAL", "GENERIC", "FLASH", "DISK", "UDISK", "NVME", "SSD", "MASS", "STORAGE", "DEVICE", "DRIVE"].contains(&w.to_uppercase().as_str()));
+    match w { Some(w) if w.len() > 3 && w.chars().all(|c| c.is_ascii_uppercase()) => format!("{}{} {kind}", &w[..1], w[1..].to_lowercase()), Some(w) => format!("{w} {kind}"), None => if kind == "stick" { "USB stick".into() } else { format!("internal {kind}") } }
+}
+/// How full it is, in bytes: (free, all of it).
+pub fn space() -> (u64, u64) { let mut s: libc::statvfs = unsafe { std::mem::zeroed() }; let p = std::ffi::CString::new(home().to_string_lossy().as_bytes()).unwrap(); if unsafe { libc::statvfs(p.as_ptr(), &mut s) } == 0 { (s.f_bavail as u64 * s.f_frsize as u64, s.f_blocks as u64 * s.f_frsize as u64) } else { (0, 0) } }
 /// True while Wisp's own stick is unplugged (src/system/sticks keeps track).
 pub fn away() -> bool { std::path::Path::new(if std::env::var_os("WISP_HOME").is_some() { "/tmp/wisp-stick.gone" } else { "/run/stick.gone" }).exists() }
 /// Write a file so that a power cut can't leave it half written: write beside it, flush, then swap in.
@@ -82,6 +92,7 @@ impl App for Files {
         let pl = places(); if self.root >= pl.len() || !self.dir.exists() { self.root = 0; self.go(pl[0].path.clone()) } self.seen = pl.len();
         self.hits.clear(); c.fill(a, col::paper()); let side = Rect::new(a.x, a.y, s(210), a.h); c.fill(side, col::bg());
         for (i, p) in pl.iter().enumerate() { let r = Rect::new(side.x + s(10), side.y + s(14) + s(42) * i as i32, side.w - s(20), s(38)); if i == self.root { c.round(r, s(7), col::acc_soft()) } else if cx.over(r) { c.round(r, s(7), col::hover()) } icon(c, match i { 0 => Icon::Folder, 1 => Icon::Apps, _ => Icon::Usb }, Rect::new(r.x + s(10), r.y + s(10), s(18), s(18)), col::acc()); c.text_fit(r.x as f32 + sf(38.0), mid(r, ui(14.0)), &p.name, ui(14.0), col::ink(), r.w as f32 - sf(46.0)); self.hits.add(r, Act::Place(i)) }
+        let (free, all) = space(); if all > 0 { let gb = |n: u64| if n >= 100_000_000_000 { format!("{:.0} GB", n as f64 / 1e9) } else if n >= 1_000_000_000 { format!("{:.1} GB", n as f64 / 1e9) } else { format!("{:.0} MB", n as f64 / 1e6) }; let y = a.y + a.h - s(74); let lx = side.x + s(20); let lw = side.w - s(40); let n = drive(); let n = format!("{}{}", n[..1].to_uppercase(), &n[1..]); c.text_fit(lx as f32, y as f32 + sf(12.0), &n, ui(13.5).b(), col::ink(), lw as f32); let r = Rect::new(lx, y + s(24), lw, s(6)); c.round(r, s(3), col::line()); let used = ((all - free.min(all)) as f64 / all as f64 * lw as f64) as i32; c.round(Rect::new(r.x, r.y, used.max(s(4)), r.h), s(3), if free * 20 < all { col::bad() } else { col::acc() }); c.text_fit(lx as f32, y as f32 + sf(50.0), &format!("{} free of {}", gb(free), gb(all)), ui(12.5), col::soft(), lw as f32); }
         let x = side.x + side.w; let w = a.w - side.w; let top = Rect::new(x, a.y, w, s(54)); let mut bx = x + s(14);
         let on = self.sel.is_some(); let other = if self.root < 2 { "Copy to USB" } else { "Copy to Documents" };
         for (t, act, en) in [("Up", Act::Up, pl[self.root].path != self.dir), ("Open", Act::Open, on), ("Rename", Act::Rename, on), (other, Act::Copy, on), ("Send", Act::Send, self.sel.and_then(|i| self.rows.get(i)).map_or(false, |e| !e.dir)), ("Delete", Act::Delete, on), if self.root != 1 && self.sel.and_then(|i| self.rows.get(i)).map_or(false, |e| crate::apps::can(&e.path)) { ("Add to Apps", Act::AddApp, true) } else { ("New folder", Act::NewFolder, true) }] { let bw = width(t, ui(14.0)) as i32 + s(26); let r = Rect::new(bx, top.y + s(11), bw, s(32)); if en { button(c, cx, r, t, false); self.hits.add(r, act) } else { c.boxed(r, s(6), s(1), col::line(), col::paper()); c.text(r.x as f32 + sf(13.0), mid(r, ui(14.0)), t, ui(14.0), col::faint()); } bx += bw + s(6) }
@@ -110,3 +121,6 @@ impl App for Files {
         }
     }
 }
+
+#[cfg(test)]
+mod tests { use super::*; #[test] fn drives_get_friendly_names() { for (m, k, w) in [("KINGSTON OM8PDP3512B-AA1", "SSD", "Kingston SSD"), ("SAMSUNG MZVL2512HCJQ-00B00", "SSD", "Samsung SSD"), ("WDC WD10SPZX", "drive", "WDC drive"), ("USB SanDisk 3.2Gen1", "stick", "SanDisk stick"), ("General UDisk", "stick", "USB stick"), ("CT500P3SSD8", "SSD", "internal SSD"), ("", "stick", "USB stick")] { assert_eq!(drive_name(m, k), w, "{m}") } } }

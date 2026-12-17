@@ -46,6 +46,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Send files didn't load on Will's phone (Acer, home router 192.168.0.1, mt7921e). Maybe power saving, maybe the router keeping devices apart. If it's the router: let Wisp make its own hotspot
 - The old USB 2 stick took 33 s to save 4.3 MB: that was the slowness on the Acer
 
+## 0.10.1
+- [x] drm.rs: once a graphics driver is loaded Wisp draws straight through it, falling back to /dev/fb0. /run/screen says when it's in use, and it's in the report. Tested with qxl only
+- [ ] Check on the Acer (amdgpu) that Wisp is smooth with Chromium open
+- [x] No more "stick" when running from a PC's own drive: the drive's own name, and free space in Files
+- Idea: Jellyfin as a web app (it needs the address of Will's own server), for a home media server with a Blu-ray drive later
+
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
 - Stremio: web.stremio.com in Chromium now; later an optional app that adds its streaming server (Stremio Service, GPL-2.0)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
@@ -54,7 +60,7 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 
 ## 4. Chromium in an ordinary Wisp window
 - [ ] Wisp hosts other programs' windows (a Wayland compositor), with its own list of open windows
-- [ ] Draw through the graphics driver instead of the old framebuffer. On AMD the framebuffer may lag after Chromium has been open
+- [x] Draw through the graphics driver instead of the old framebuffer (0.10.1)
 - [ ] Wisp remembers heavy sites and opens those in Chromium
 
 ## 5. More apps (needs 4)

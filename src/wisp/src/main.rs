@@ -2,23 +2,23 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod games; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod games; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-pub struct Screen { fd: i32, len: usize, pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32) }
+pub struct Screen { fd: i32, len: usize, pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32), drm: Option<drm::Drm> }
 impl Screen {
-    pub fn open() -> Option<Screen> { unsafe {
+    pub fn open() -> Option<Screen> { if let Some(d) = drm::Drm::open() { return Some(Screen { fd: -1, len: 0, w: d.w, h: d.h, stride: d.stride, bpp: 4, mem: d.mem, shadow: vec![0xff000001; (d.w * d.h) as usize], cur: None, rgb: (16, 8, 8, 8, 0, 8), drm: Some(d) }) } unsafe {
         let fd = libc::open(c"/dev/fb0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if fd < 0 { return None }
         let mut v = [0u32; 40]; let mut f = [0u8; 80]; if libc::ioctl(fd, 0x4600 as _, v.as_mut_ptr()) < 0 || libc::ioctl(fd, 0x4602 as _, f.as_mut_ptr()) < 0 { return None }
         let (w, h, bpp) = (v[0] as i32, v[1] as i32, v[6] as usize / 8); let rgb = (v[8], v[9], v[11], v[12], v[14], v[15]);
         let len = u32::from_ne_bytes(f[24..28].try_into().unwrap()) as usize; let stride = u32::from_ne_bytes(f[48..52].try_into().unwrap()) as usize;
         if bpp < 2 || w < 320 { return None } let mem = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0); if mem == libc::MAP_FAILED { return None }
-        Some(Screen { fd, len, w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb })
+        Some(Screen { fd, len, w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb, drm: None })
     } }
     /// Ask the driver to show our picture again after another program had the screen.
-    fn wake(&self) { unsafe { let mut v = [0u32; 40]; if libc::ioctl(self.fd, 0x4600 as _, v.as_mut_ptr()) >= 0 { v[4] = 0; v[5] = 0; v[21] = 128; libc::ioctl(self.fd, 0x4601 as _, v.as_mut_ptr()); } libc::ioctl(self.fd, 0x4611 as _, 0); } }
+    fn wake(&self) { if self.drm.is_some() { return } unsafe { let mut v = [0u32; 40]; if libc::ioctl(self.fd, 0x4600 as _, v.as_mut_ptr()) >= 0 { v[4] = 0; v[5] = 0; v[21] = 128; libc::ioctl(self.fd, 0x4601 as _, v.as_mut_ptr()); } libc::ioctl(self.fd, 0x4611 as _, 0); } }
     fn put(&self, x: i32, y: i32, px: &[u32]) { unsafe {
         let d = self.mem.add(y as usize * self.stride + x as usize * self.bpp); let (ro, rl, go, gl, bo, bl) = self.rgb;
         if self.bpp == 4 && ro == 16 { std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, d, px.len() * 4) }
@@ -29,14 +29,14 @@ impl Screen {
         let w = self.w as usize; let dirty_cur = self.cur;
         for y in 0..self.h as usize { let n = &c.px[y * w..(y + 1) * w]; let o = &self.shadow[y * w..(y + 1) * w]; if n != o {
             let a = n.iter().zip(o).position(|(a, b)| a != b).unwrap(); let b = w - n.iter().rev().zip(o.iter().rev()).position(|(a, b)| a != b).unwrap(); self.put(a as i32, y as i32, &n[a..b]); self.shadow[y * w + a..y * w + b].copy_from_slice(&n[a..b]) } }
-        self.cur = dirty_cur;
+        self.cur = dirty_cur; if let Some(d) = &self.drm { d.changed() }
     }
     /// Clean up where the pointer was, leaving alone what the new one covers. Done after drawing it, so it never blinks out.
     fn tidy(&self, old: Option<Rect>, v: Rect) { let Some(r) = old.map(|r| r.inter(Rect::new(0, 0, self.w, self.h))) else { return }; let part = |x0: i32, x1: i32, yy: i32| if x1 > x0 { let o = (yy * self.w + x0) as usize; self.put(x0, yy, &self.shadow[o..o + (x1 - x0) as usize]) }; for yy in r.y..r.y + r.h { if v.h > 0 && yy >= v.y && yy < v.y + v.h { part(r.x, (r.x + r.w).min(v.x), yy); part(r.x.max(v.x + v.w), r.x + r.w, yy) } else { part(r.x, r.x + r.w, yy) } } }
     fn pointer(&mut self, x: i32, y: i32, k: Cursor) {
         let full = Rect::new(0, 0, self.w, self.h);
         let old = self.cur.take();
-        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { self.tidy(old, Rect::new(0, 0, 0, 0)); return }
+        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { self.tidy(old, Rect::new(0, 0, 0, 0)); if let Some(d) = &self.drm { d.changed() } return }
         // paint the pointer on a small copy of what's beneath
         let mut t = Canvas::new(sz, sz); for yy in v.y..v.y + v.h { for xx in v.x..v.x + v.w { t.px[((yy - r.y) * sz + xx - r.x) as usize] = self.shadow[(yy * self.w + xx) as usize] } }
         let z = sz as f32 / 22.0; let mut l = |a: f32, b: f32, c: f32, d: f32, th: f32, col: u32| t.line(a * z, b * z, c * z, d * z, th * z, col);
@@ -45,10 +45,10 @@ impl Screen {
             Cursor::Arrow => { for i in 0..12 { let q = i as f32; l(1.5, 1.5 + q, 1.5 + q * 0.75, 1.5 + q, 4.0, 0xffffffff) } l(6., 11., 9., 17.5, 5.0, 0xffffffff); for i in 0..24 { let q = i as f32 / 2.0; l(1.7, 2.0 + q, 1.7 + q * 0.68, 2.0 + q, 0.9, 0xff101010) } l(5., 10., 8.6, 17.0, 2.6, 0xff101010) }
             Cursor::Hand => for (th, c) in [(5.0, 0xffffffff), (2.4, 0xff101010)] { l(8., 2.5, 8., 12., th, c); l(8., 9., 15., 10., th, c); l(15., 10., 14., 17., th, c); l(14., 17., 8., 17., th, c); l(8., 17., 4., 11., th, c) },
         }
-        for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v); self.tidy(old, v);
+        for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v); self.tidy(old, v); if let Some(d) = &self.drm { d.changed() }
     }
 }
-impl Drop for Screen { fn drop(&mut self) { unsafe { libc::munmap(self.mem as _, self.len); libc::close(self.fd); } } }
+impl Drop for Screen { fn drop(&mut self) { if self.drm.is_some() { return } unsafe { libc::munmap(self.mem as _, self.len); libc::close(self.fd); } } }
 /// Stop the text console drawing over us.
 fn quiet_console() { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x5606 as _, 1); libc::ioctl(t, 0x4B3A as _, 1); libc::close(t); } } }
 /// Switch to one of the PC's separate full-screen sessions: 1 is Wisp, 2 is the full browser. False if it wouldn't let go.

@@ -18,7 +18,7 @@ const $=i=>document.getElementById(i),base=location.pathname.replace(/\/+$/,''),
 const size=n=>n<1e3?n+' bytes':n<1e6?Math.round(n/1e3)+' KB':n<1e9?(n/1e6).toFixed(1)+' MB':(n/1e9).toFixed(2)+' GB';
 const el=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e};
 function next(){if(busy||!q.length)return;busy=1;const{f,s,p}=q.shift(),x=new XMLHttpRequest;x.open('PUT',base+'/put?name='+encodeURIComponent(f.name));
- x.upload.onprogress=e=>{p.value=e.loaded/(e.total||1);s.textContent=e.loaded<e.total?'Sending, '+Math.floor(100*e.loaded/e.total)+'%':'Saving it on the stick…'};
+ x.upload.onprogress=e=>{p.value=e.loaded/(e.total||1);s.textContent=e.loaded<e.total?'Sending, '+Math.floor(100*e.loaded/e.total)+'%':'Saving it…'};
  const end=t=>{p.remove();s.textContent=t;busy=0;next()};x.onload=()=>end(x.status==200?'Sent, '+size(f.size):'Not sent: '+(x.responseText||'something went wrong'));x.onerror=()=>end("Not sent. Wisp isn't answering: check both are on the same Wi-Fi and the Send files window is still open.");x.send(f)}
 function add(l){for(const f of l){const li=el('li',f.name),s=el('small','Waiting'),p=el('progress');p.max=1;p.value=0;li.append(p,s);$('up').append(li);q.push({f,s,p})}next()}
 $('f').onchange=e=>{add([...e.target.files]);e.target.value=''};
