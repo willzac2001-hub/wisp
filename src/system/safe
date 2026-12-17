@@ -1,0 +1,36 @@
+#!/bin/sh
+# The encrypted safe: one file (safe.img, in the standard LUKS2 format) that holds documents, apps, settings, Wi-Fi and
+# the full browser's logins. Wisp's own program calls this; passwords only ever arrive on standard input.
+#   make MB     start a new safe beside the old files      seal     check the password opens it, and put it in place
+#   open        open it at /safe                           bind     show what's inside in the usual places
+#   close       put it away                                gone     its stick was pulled out
+#   check       is this the password?                      change   change it (old one on the first line, new on the second)
+#   drop        delete it for good                         undo     throw away one that was never finished
+# Any Linux can open it too: cryptsetup open safe.img wisp, then mount /dev/mapper/wisp.
+exec 3>>/tmp/safe.log 2>&3; export LD_LIBRARY_PATH=/lib:/drv/tools DM_DISABLE_UDEV=1 PATH=/bin:/sbin:/drv/tools
+D=/data; I=$D/safe.img; N=$D/safe.new; FLAG=/usb/wisp/safe; echo "== $1" >&2
+parts() { mkdir -p /run/cryptsetup /run/lock /dev/mapper; modprobe -a loop dm_mod dm_crypt aesni_intel xts algif_skcipher ext4; [ -e /dev/mapper/control ] || mknod /dev/mapper/control c 10 236; return 0; }
+unlock() { cryptsetup open --type luks2 --allow-discards --key-file - "$1" "$2" 3>&-; }   # the password is on our standard input
+shut() { for m in $(cat /run/safe.maps 2>/dev/null); do [ -e /dev/mapper/$m ] && { cryptsetup close $m 3>&- || cryptsetup close --deferred $m 3>&-; }; done; rm -f /run/safe.maps; }
+off() { for m in /usb/Documents /usb/Apps /usb/system $D/home; do umount -l $m; done; umount /safe || umount -l /safe; }
+case $1 in
+  make)
+    parts; SAFE=1 /bin/full space || exit 1; umount -l /run/safe.new; cryptsetup close wispnew 3>&-; rm -f $N; truncate -s ${2}M $N || exit 1; K=/run/safe.key; (umask 077; cat > $K)
+    # Fixed at 256 MB of memory, so a safe made on a big PC still opens on a small one.
+    cryptsetup luksFormat -q --type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf argon2id --pbkdf-memory 262144 --iter-time 2500 --label wisp-safe --key-file $K $N 3>&- && unlock $N wispnew < $K; r=$?; rm -f $K; [ $r = 0 ] || exit 2
+    mke2fs -q -t ext4 -m 0 -L wispsafe /dev/mapper/wispnew && mkdir -p /run/safe.new && mount -t ext4 -o noatime,nosuid,nodev,discard /dev/mapper/wispnew /run/safe.new;;
+  seal) sync; umount /run/safe.new && cryptsetup close wispnew 3>&- && cryptsetup open --test-passphrase --type luks2 --key-file - $N 3>&- && sync && mv $N $I && sync && : > /run/safe.later && echo new > $FLAG && sync;;
+  undo) umount -l /run/safe.new; cryptsetup close wispnew 3>&-; rm -f $N; sync;;
+  open)
+    [ -e /run/safe.open ] && exit 0; i=0; while [ ! -x /drv/tools/cryptsetup ] && [ $i -lt 150 ]; do usleep 200000; i=$((i + 1)); done; [ -x /drv/tools/cryptsetup ] || exit 3
+    parts; SAFE=1 /bin/full space || exit 3; [ -f $I ] || exit 4; m=wisp$(cut -d. -f1 /proc/uptime); unlock $I $m; r=$?; case $r in 0) ;; 2) exit 2;; *) echo "open: $r" >&2; exit 3;; esac
+    echo $m >> /run/safe.maps; e2fsck -p /dev/mapper/$m; [ $? -lt 4 ] || e2fsck -y /dev/mapper/$m; mkdir -p /safe; mount -t ext4 -o noatime,nosuid,nodev,discard,commit=5 /dev/mapper/$m /safe || { shut; exit 5; };;
+  bind)
+    mkdir -p /run/outer /safe/Documents /safe/Apps /safe/system /safe/home /usb/Documents /usb/Apps /usb/system $D/home; chown 1000:1000 /safe/Documents /safe/Apps /safe/home; chown -R 1000:1000 /safe/Documents
+    mountpoint -q /run/outer || mount --bind /usb/system /run/outer; for m in Documents Apps system; do mount --bind /safe/$m /usb/$m || exit 1; done; mount --bind /safe/home $D/home || exit 1; : > /run/safe.open;;
+  close) rm -f /run/safe.open; sync; off; umount /run/outer; shut; sync;;
+  gone) rm -f /run/safe.open; umount -l /run/outer; off; umount -l $D; shut;;
+  check) cryptsetup open --test-passphrase --type luks2 --key-file - $I 3>&-;;
+  change) K=/run/safe.key; (umask 077; cat > $K); head -n1 $K | tr -d '\n' > $K.1; tail -n1 $K | tr -d '\n' > $K.2; cryptsetup luksChangeKey -q --pbkdf argon2id --pbkdf-memory 262144 --iter-time 2500 --key-file $K.1 $I $K.2 3>&-; r=$?; rm -f $K $K.1 $K.2; sync; exit $r;;
+  drop) if [ -e /run/safe.open ] || mountpoint -q /safe; then /bin/safe close; fi; SAFE=1 /bin/full space; rm -f $FLAG; sync; rm -f $I $N; sync;;
+esac

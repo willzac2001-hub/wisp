@@ -1,5 +1,7 @@
 #!/bin/sh
 # Looks after network cards: gets an address when a cable or Wi-Fi connects.
+# Wi-Fi passwords are in the encrypted safe, if there is one, so wait until it's open.
+while [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ]; do usleep 300000; done
 [ -f /usb/system/wifi.conf ] || printf 'ctrl_interface=/run/wpa\nupdate_config=1\ncountry=GB\n' > /usb/system/wifi.conf
 rfkill unblock all 2>/dev/null
 while :; do

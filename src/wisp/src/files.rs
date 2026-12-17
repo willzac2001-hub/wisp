@@ -24,9 +24,10 @@ fn drive_name(model: &str, kind: &str) -> String {
     match w { Some(w) if w.len() > 3 && w.chars().all(|c| c.is_ascii_uppercase()) => format!("{}{} {kind}", &w[..1], w[1..].to_lowercase()), Some(w) => format!("{w} {kind}"), None => if kind == "stick" { "USB stick".into() } else { format!("internal {kind}") } }
 }
 /// How full it is, in bytes: (free, all of it).
-pub fn space() -> (u64, u64) { let mut s: libc::statvfs = unsafe { std::mem::zeroed() }; let p = std::ffi::CString::new(home().to_string_lossy().as_bytes()).unwrap(); if unsafe { libc::statvfs(p.as_ptr(), &mut s) } == 0 { (s.f_bavail as u64 * s.f_frsize as u64, s.f_blocks as u64 * s.f_frsize as u64) } else { (0, 0) } }
+pub fn space() -> (u64, u64) { if crate::safe::open_now() { let (a, all) = room(Path::new("/safe")); return (a.min(room(Path::new("/data")).0), all) } room(&home()) }
+fn room(p: &Path) -> (u64, u64) { let mut s: libc::statvfs = unsafe { std::mem::zeroed() }; let p = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap(); if unsafe { libc::statvfs(p.as_ptr(), &mut s) } == 0 { (s.f_bavail as u64 * s.f_frsize as u64, s.f_blocks as u64 * s.f_frsize as u64) } else { (0, 0) } }
 /// True while Wisp's own stick is unplugged (src/system/sticks keeps track).
-pub fn away() -> bool { std::path::Path::new(if std::env::var_os("WISP_HOME").is_some() { "/tmp/wisp-stick.gone" } else { "/run/stick.gone" }).exists() }
+pub fn away() -> bool { crate::safe::shut() || std::path::Path::new(if std::env::var_os("WISP_HOME").is_some() { "/tmp/wisp-stick.gone" } else { "/run/stick.gone" }).exists() }
 /// Write a file so that a power cut can't leave it half written: write beside it, flush, then swap in.
 pub fn write_safe(p: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;

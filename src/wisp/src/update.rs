@@ -47,7 +47,9 @@ pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
     for f in &todo { std::fs::rename(d.join(&f.0), old.join(&f.0)).map_err(e)?; std::fs::rename(d.join(format!("new-{}", f.0)), d.join(&f.0)).map_err(e)? }
     let _ = std::fs::write(old.join("version.txt"), VERSION); crate::boot::set_env("trial", "1"); unsafe { libc::sync() } Ok(())
 }
-pub fn previous() -> Option<String> { let d = dir().join("old"); if PARTS.iter().any(|f| d.join(f).exists()) { Some(std::fs::read_to_string(d.join("version.txt")).unwrap_or("older".into())) } else { None } }
+/// The version before, unless it's too old to know about the encrypted files: it would look as if they had gone.
+pub fn previous() -> Option<String> { earlier().filter(|v| !(crate::safe::open_now() || crate::safe::exists()) || { let mut n = v.trim().split('.').map(|x| x.parse::<u32>().unwrap_or(0)); (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (0, 12) }) }
+fn earlier() -> Option<String> { let d = dir().join("old"); if PARTS.iter().any(|f| d.join(f).exists()) { Some(std::fs::read_to_string(d.join("version.txt")).unwrap_or("older".into())) } else { None } }
 /// Put the previous version back (and keep this one as the "previous").
 pub fn go_back() -> Result<String, String> { let v = previous().ok_or("There's no earlier version to go back to.")?; let (d, o) = (dir(), dir().join("old")); let e = |e: std::io::Error| e.to_string(); for f in PARTS { if o.join(f).exists() { let t = d.join(format!("swap-{f}")); std::fs::rename(d.join(f), &t).map_err(e)?; std::fs::rename(o.join(f), d.join(f)).map_err(e)?; std::fs::rename(&t, o.join(f)).map_err(e)? } } let _ = std::fs::write(o.join("version.txt"), VERSION); crate::boot::set_env("trial", "0"); unsafe { libc::sync() } Ok(v.trim().into()) }
 /// Check, or check and install, on a background thread.

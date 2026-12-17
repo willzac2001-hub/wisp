@@ -9,6 +9,8 @@ pub static STICK: Mutex<()> = Mutex::new(());
 type Mark = (u64, u64); static SAVED: Mutex<Option<HashMap<PathBuf, Mark>>> = Mutex::new(None);
 static SAVING: Mutex<()> = Mutex::new(()); static OPEN: AtomicBool = AtomicBool::new(false);
 const PACK: &str = "/ram/full.sfs"; const HOME: &str = "/ram/home"; const KEPT: &str = "/data/home"; const LIST: &str = "/data/.wisp-commit";
+/// The list has to be on the same drive as the files, so inside the safe it sits with them.
+fn list() -> &'static Path { Path::new(if crate::safe::open_now() { "/data/home/.wisp-commit" } else { LIST }) }
 /// Things a browser rebuilds by itself, so they needn't wear out the stick.
 const SKIP: [&str; 23] = [".cache", "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "GrShaderCache", "ShaderCache", "Service Worker", "component_crx_cache", "Crashpad", "BrowserMetrics", "optimization_guide_model_store", "Documents", "GPUPersistentCache", "extensions_crx_cache", "OnDeviceHeadSuggestModel", "WasmTtsEngine", "OptimizationHints", "segmentation_platform", "blob_storage", "Crash Reports"];
 
@@ -31,7 +33,7 @@ fn load() -> Result<(), String> {
             if have != size { return Err("it was only partly read".into()) } std::fs::rename(&part, PACK).map_err(e)?;
         } DONE.store(1000, Relaxed);
         if SAVED.lock().unwrap().is_none() {
-            let _ = std::fs::remove_dir_all(HOME); std::fs::create_dir_all(HOME).map_err(e)?; own(Path::new(HOME)); if kept && Path::new(KEPT).exists() { recover(Path::new(KEPT), Path::new(LIST)).map_err(e)?; tidy(Path::new(KEPT)); for (p, _) in scan(Path::new(KEPT)) { let to = Path::new(HOME).join(&p); if let Some(d) = to.parent() { dirs(Path::new(HOME), d).map_err(e)? } std::fs::copy(Path::new(KEPT).join(&p), &to).map_err(e)?; own(&to) } }
+            let _ = std::fs::remove_dir_all(HOME); std::fs::create_dir_all(HOME).map_err(e)?; own(Path::new(HOME)); if kept && Path::new(KEPT).exists() { recover(Path::new(KEPT), list()).map_err(e)?; tidy(Path::new(KEPT)); for (p, _) in scan(Path::new(KEPT)) { let to = Path::new(HOME).join(&p); if let Some(d) = to.parent() { dirs(Path::new(HOME), d).map_err(e)? } std::fs::copy(Path::new(KEPT).join(&p), &to).map_err(e)?; own(&to) } }
             *SAVED.lock().unwrap() = Some(scan(Path::new(HOME)));
         } Ok(()) })(); if kept { full::script(&["leave"]); } log(&format!("read into memory in {:.1} s", t0.elapsed().as_secs_f32())); r
 }
@@ -69,7 +71,7 @@ pub fn save() -> Result<(), String> {
     let (mut now, new) = { let _s = Still::new(); let now = scan(home); let new: Vec<PathBuf> = now.iter().filter(|(p, m)| old.get(*p) != Some(m)).map(|x| x.0.clone()).collect(); let mut ok = vec![]; for p in &new { let to = snap.join(p); if let Some(d) = to.parent() { std::fs::create_dir_all(d).map_err(e)? } match std::fs::copy(home.join(p), &to) { Ok(_) => ok.push(p.clone()), Err(x) if x.kind() == std::io::ErrorKind::NotFound => {} Err(x) => return Err(x.to_string()) } } (now, ok) }; let still = t0.elapsed();
     let have: HashSet<&PathBuf> = new.iter().collect(); let lost: Vec<PathBuf> = now.iter().filter(|(p, m)| old.get(*p) != Some(m) && !have.contains(p)).map(|x| x.0.clone()).collect(); for p in lost { now.remove(&p); } let gone: Vec<PathBuf> = old.keys().filter(|p| !now.contains_key(*p)).cloned().collect(); let size: u64 = new.iter().filter_map(|p| now.get(p)).map(|m| m.1).sum();
     let _g = STICK.lock().unwrap_or_else(|e| e.into_inner()); if full::script(&["space"]) != 0 || !full::mounted() { return Err("the browser's storage couldn't be opened".into()) }
-    let r = commit(snap, Path::new(KEPT), Path::new(LIST), &new, &gone).map_err(e); full::script(&["leave"]); let _ = std::fs::remove_dir_all(snap); r?; *SAVED.lock().unwrap() = Some(now);
+    let r = commit(snap, Path::new(KEPT), list(), &new, &gone).map_err(e); full::script(&["leave"]); let _ = std::fs::remove_dir_all(snap); r?; *SAVED.lock().unwrap() = Some(now);
     log(&format!("saved {} files, {:.1} MB, held still {} ms, took {:.1} s", new.len(), size as f64 / 1e6, still.as_millis(), t0.elapsed().as_secs_f32())); Ok(())
 }
 /// While the browser is open, save every couple of minutes.

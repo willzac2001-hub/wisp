@@ -1,1 +1,1 @@
-Stremio is now the full version, with its streaming server, so torrents play too. Get it from Apps: press Update if you already have Stremio, or Install. The first time it opens, press Allow when it asks about other apps on this device.
+Wisp can now have a password. It can just lock the screen (Super+L, or by itself after a while), or encrypt your documents, settings, Wi-Fi passwords and browser logins as well, so a lost stick can't be read. It's off until you turn it on: open Settings, Password and security.

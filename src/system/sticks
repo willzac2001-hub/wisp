@@ -6,7 +6,7 @@ while :; do
   if [ ! -e /run/disk ] && [ -n "$id" ] && { [ -e /run/stick.gone ] || [ ! -e "/sys/class/block/$us" ]; }; then
     if [ ! -e /run/stick.gone ]; then
       # Put an empty, read-only folder in its place, so nothing can be "saved" where it would be lost.
-      : > /run/stick.gone; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; umount -l /usb; mount -t tmpfs -o ro,size=4k none /usb
+      : > /run/stick.gone; [ -e /run/safe.open ] && /bin/safe gone; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; umount -l /usb; mount -t tmpfs -o ro,size=4k none /usb
     fi
     d=$(blkid 2>/dev/null | grep "UUID=\"$id\"" | head -n1 | cut -d: -f1)
     if [ -n "$d" ]; then

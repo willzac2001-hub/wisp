@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod games; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod games; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -69,13 +69,13 @@ fn run() -> i32 {
     let Some(mut scr) = Screen::open() else { eprintln!("Wisp: this PC's firmware gave us no usable screen."); return 1 };
     SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
-    quiet_console();
+    quiet_console(); safe::load();
     settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen();
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
     let (mut redraw, mut tick, mut blink, mut typed, mut moved) = (true, Instant::now(), Instant::now(), None::<Instant>, None::<Duration>);
     loop {
         if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
-        if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
+        if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if !d.locked_safe() && ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         // The full browser closed while Wisp was showing.
         if let Some(r) = &open { match r.try_recv() { Ok(m) => { open = None; if let Some(m) = m { d.say(m) } redraw = true; continue } Err(std::sync::mpsc::TryRecvError::Disconnected) => open = None, _ => {} } }
         if let Some(url) = d.full.take() {
@@ -86,13 +86,14 @@ fn run() -> i32 {
             if open.is_some() { if let Some(w) = url.strip_prefix("app:").and_then(packs::site) { full::tell(&format!("web {w}")); } else if let Some(a) = url.strip_prefix("app:") { if full::script(&["app", a]) != 0 { d.say("That couldn't be opened beside the full browser. Close the browser and try again.".into()); redraw = true; continue } full::tell(&format!("app {a}")); } else if url == "browser" { full::tell("browser"); } else if !url.is_empty() { full::tell(&format!("open {}", full::clean(&url))); } }
             full::note(&url); drop(scr); drop(inp); let back = open.is_some(); screen_no(2); if back { input::nudge() } power::hold(true);
             if !back { let (tx, rx) = std::sync::mpsc::channel(); std::thread::spawn(move || { let m = full::session(&url); let _ = tx.send(m); wake() }); open = Some(rx) }
-            let mut flip = full::Flip::default(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
+            let mut flip = full::Flip::default(); let mut watch = safe::Watch::new(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
                 if Instant::now() >= due { full::status(&mut seen); due = Instant::now() + Duration::from_secs(1) }
                 match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
+                if safe::has_password() && (watch.locked() || watch.left()) && screen_no(1) { go = "lock".into(); break None }
                 if let Some(w) = flip.pressed() { if screen_no(1) { go = w; break None } }
             }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
-            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue
+            if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), "lock" => d.lock_now(), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue
         }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;

@@ -3,18 +3,20 @@
 # Result: 0 closed normally, 3 no graphics driver for this PC, 4 made for another version of Wisp, 5 not installed.
 exec >>/tmp/full.log 2>&1; [ "$1" = run ] && echo "== $(date) $*"
 DATA=/data; export LD_LIBRARY_PATH=/drv/tools
-space() { [ -e /run/disk ] && { mountpoint -q $DATA || { mkdir -p $DATA; mount --bind /disk/data $DATA; }; return; }
+tidy() { [ -n "$SAFE" ] || rm -f $DATA/safe.new; return 0; }   # encrypting was cut short
+space() { [ -z "$SAFE" ] && [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ] && [ ! -e /run/safe.later ] && return 1   # locked
+  [ -e /run/disk ] && { mountpoint -q $DATA || { mkdir -p $DATA; mount --bind /disk/data $DATA && tidy; }; return; }
   # attach Wisp's extra space on the stick, checking it first in case the stick was pulled out
   mountpoint -q $DATA && return 0; u=$(cat /run/stick); u=/dev/${u%?}   # the one on our own stick, if two are plugged in
   l=$(blkid | grep 'LABEL="WISPDATA"'); d=$(echo "$l" | grep "^$u" | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
-  mkdir -p $DATA; modprobe ext4; m=$(/drv/tools/e2fsck -p "$d"); [ $? -lt 4 ] || /drv/tools/e2fsck -y "$d"; case $m in *": clean,"*) ;; *) echo "$m";; esac; mount -t ext4 -o noatime,nosuid,nodev,commit=5 "$d" $DATA
+  mkdir -p $DATA; modprobe ext4; m=$(/drv/tools/e2fsck -p "$d"); [ $? -lt 4 ] || /drv/tools/e2fsck -y "$d"; case $m in *": clean,"*) ;; *) echo "$m";; esac; mount -t ext4 -o noatime,nosuid,nodev,commit=5 "$d" $DATA && tidy
 }
 case $1 in
   app) # give the open screen another app to run
     p=$(pidof sway); p=${p%% *}; [ -n "$p" ] || exit 1; mountpoint -q /proc/$p/root/run/app/$2 && exit 0; for a in /ram $DATA /usb/wisp; do [ -f "$a/apps/$2.sfs" ] && break; done
     l=$(losetup -f); losetup -r $l "$a/apps/$2.sfs" || exit 1; unset LD_LIBRARY_PATH; q=/proc/$p/root/run; mkdir -p $q/app/$2; cp /bin/busybox $q/wisp/busybox; nsenter -t $p -m -r /run/wisp/busybox mount -t squashfs -o ro,nosuid,nodev $l /run/app/$2; r=$?; rm -f $q/wisp/busybox; losetup -d $l; exit $r;;
   space) space; exit;;
-  leave) umount $DATA 2>/dev/null || umount -l $DATA; exit;;
+  leave) [ -e /run/safe.open ] && exit 0; umount $DATA 2>/dev/null || umount -l $DATA; exit;;
   ram) mkdir -p /ram; mountpoint -q /ram || mount -t tmpfs -o size=75%,mode=755,nosuid,nodev tmpfs /ram; exit;;
   run)
     R=; if [ -n "$WISP_RAM" ] && [ -f /ram/full.sfs ]; then R=1; else space; fi   # R: everything runs from memory
@@ -25,5 +27,5 @@ case $1 in
     old=$(cat /sys/module/firmware_class/parameters/path); oldm=$(cat /proc/sys/kernel/modprobe); echo /bin/full-modprobe > /proc/sys/kernel/modprobe; printf /full/usr/lib/firmware > /sys/module/firmware_class/parameters/path
     unset LD_LIBRARY_PATH; ( while [ -z "$R" ] && sleep 1; do [ -e /run/stick.gone ] && { echo "stick unplugged"; pkill -9 -u 1000; break; }; done ) & w=$!; unshare -m /bin/sh /bin/full-inner /full $D /usb/Documents $A; r=$?; kill $w; echo "result $r"; [ -z "$R" ] && [ -e /run/stick.gone ] && r=5
     pkill -9 -u 1000; sleep .3; for p in $(pgrep -x systemd-udevd) $(pgrep -x seatd); do kill $p; done
-    echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; sync; umount -l /full; [ -n "$R" ] || umount $DATA 2>/dev/null || umount -l $DATA; exit $r;;
+    echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; sync; umount -l /full; [ -n "$R" ] || [ -e /run/safe.open ] || umount $DATA 2>/dev/null || umount -l $DATA; exit $r;;
 esac

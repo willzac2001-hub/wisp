@@ -8,11 +8,12 @@ cp $(find $A/wireless-regdb -name 'regulatory.db*') $O/drv/firmware/
 (cd src/wisp && cargo build --release --target x86_64-unknown-linux-musl)
 # Tools for setting up and checking the extra space on the stick that the full browser uses.
 mkdir -p $O/drv/tools; for p in e2fsprogs e2fsprogs-libs libcom_err libblkid libuuid libeconf; do find $A/$p \( -name mke2fs -o -name e2fsck -o -name "lib*.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/mke2fs ]
+for p in cryptsetup cryptsetup-libs device-mapper-libs json-c popt; do find $A/$p \( -name cryptsetup -o -name "lib*.so*" \) ! -type d -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/cryptsetup ]   # for the encrypted safe
 R=$O/root; mkdir -p $R/{bin,sbin,proc,sys,dev,etc,lib/firmware,run}
 cp $A/busybox-static/bin/busybox.static $R/bin/busybox; for c in $($R/bin/busybox --list); do ln -sf /bin/busybox $R/bin/$c; done; ln -sf /bin/busybox $R/sbin/modprobe
 cp src/wisp/target/x86_64-unknown-linux-musl/release/wisp $R/bin/wisp; cp $A/wpa_supplicant/sbin/wpa_supplicant $R/bin/
 find $A/{musl,libnl3,libssl3,libcrypto3,dbus-libs,pcsc-lite-libs} \( -name 'libnl-3.so*' -o -name 'libnl-genl-3.so*' -o -name 'libssl.so*' -o -name 'libcrypto.so*' -o -name 'libdbus-1.so*' -o -name 'libpcsclite.so*' -o -name 'ld-musl*' -o -name 'libc.musl*' \) -exec cp -P {} $R/lib/ \;
-for f in network dhcp sticks full full-inner full-modprobe; do install -m755 src/system/$f $R/bin/$f; done; install -m755 src/system/init $R/init; install -m644 src/system/shrc $R/etc/shrc; install -m755 src/system/getupdate $R/getupdateWisp; ln -sf /getupdateWisp $R/getupdate
+for f in network dhcp sticks safe full full-inner full-modprobe; do install -m755 src/system/$f $R/bin/$f; done; install -m755 src/system/init $R/init; install -m644 src/system/shrc $R/etc/shrc; install -m755 src/system/getupdate $R/getupdateWisp; ln -sf /getupdateWisp $R/getupdate
 mkdir -p $R/etc/boot; cp src/system/boot/* $R/etc/boot/; cp /usr/share/grub/ascii.pf2 $R/etc/boot/unicode.pf2; $R/bin/wisp art $R/etc/boot
 echo 'blacklist nvme' > $R/etc/modprobe.conf   # a PC's own drive is only ever opened on request
 echo 'root:x:0:0::/:/bin/sh' > $R/etc/passwd; echo 'root:x:0:' > $R/etc/group; : > $R/etc/resolv.conf; printf '%s\n' '$MODALIAS=.* 0:0 660 @modprobe -b "$MODALIAS"' '(null|zero|full|random|urandom|tty|ptmx) 0:0 666' 'dri/card.* 0:44 660' 'dri/render.* 0:106 666' 'snd/.* 0:29 660' > $R/etc/mdev.conf

@@ -57,6 +57,14 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - It only listens on this PC, and Landlock keeps it out of Documents and Chromium's logins. Video is cached on the drive (2 GB) when Wisp is on a PC's own drive with over 20 GB free, otherwise about 50 MB of memory and never the stick
 - [ ] Check on the Acer: converting video with the graphics chip (vaapi-renderD128 in the log), smooth 1080p
 
+## 0.12.0
+- [x] Lock screen: Super+L, by itself after 10 minutes (not while sound plays), from Chromium too. VT switching is blocked while locked
+- [x] Encrypted safe: /data/safe.img, LUKS2, opened by src/system/safe, files moved by safe.rs. Bound over Documents, Apps, system and /data/home. /usb/wisp/safe says it's there: "new" until first opened, "part" while the originals are being deleted, then "ok", or "off" to move everything out at the next start
+- Originals are deleted only after a restart has opened the safe. Tested by cutting the power at 7 moments. Files put in Documents on another PC are taken in at the next unlock
+- Copying Wisp to another stick or PC leaves the encrypted files behind on purpose
+- To open it in another Linux: cryptsetup open safe.img wisp, mount /dev/mapper/wisp
+- Next: Sync between the stick and the SSD, sleep when the lid closes, Wi-Fi scanner, Bluetooth
+
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
 - Permanent use and older PCs: install to the PC's own drive, sleep on lid close, automatic weekly Chromium builds, PDFs, printing, Bluetooth, second screen
