@@ -1,6 +1,6 @@
 [package]
 name = "wisp"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 
 [dependencies]
@@ -13,6 +13,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring","std",
 resvg = { version = "0.51", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","ico"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+webpki-roots = "1"
 libc = "0.2"
 qrcodegen = "1.8"
 encoding_rs = "0.8"

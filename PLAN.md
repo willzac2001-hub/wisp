@@ -74,8 +74,16 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Check on the Acer: night light in Chromium
 - No Sync for now (Will's choice). No built-in media player either: Chromium does it
 
+## 0.14.0
+- [x] Network window (src/net). watch.rs: a kernel filter passes only new connections, DNS answers and the first secure message, so it costs almost nothing. Kept in memory for an hour; net_notes=0 turns it off
+- hello.rs reads site names from TLS and QUIC first messages. Tested with real Chromium packets (tests/)
+- who.rs: known companies are built in. Others are looked up in Team Cymru's list over DNS, only for rows on screen
+- trace.rs: own traceroute and ping. check.rs: router impostors (ARP), fixed-answer lookups, certificates against Mozilla's roots, login pages, open ports. The router seen on each network is remembered, scrambled, in net_met
+- radio.rs: signal, roaming, band (freq_list in wifi.conf), channels, what's slow. When the signal is weak it scans, and wpa_supplicant moves by itself (net_closer)
+- Tested on pretend networks with a real impostor and a copycat Wi-Fi. [ ] Check on the Acer and the HP: band change, moving between boxes, routes
+
 ## Next, agreed order
-1. 0.14 Network app: live connections and who runs the other end, the route to a site, safety check (router impostor, changed lookups, odd certificates, weak Wi-Fi, anything unencrypted), signal meter, band choice, crowded channels, what's the slow part. No transmit power tricks
+1. 0.15 Code: an editor with coloured code, line numbers and Run, with Python included and working offline (Will, 17 December: for work and home PCs that don't have VS Code or don't allow installs)
 2. Easy installer for Windows
 3. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive
 

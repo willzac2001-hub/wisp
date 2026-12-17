@@ -1,0 +1,42 @@
+//! Reads the site's name out of the first message of a secure connection. That name is sent in the open, so anyone along the
+//! way can read it too. Everything after it is encrypted, and Wisp can't read that either.
+use std::collections::HashMap;
+#[derive(Debug, PartialEq)] pub enum Sni { Name(String), More, None }
+fn clean(b: &[u8]) -> Option<String> { if b.is_empty() || b.len() > 253 || !b.iter().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(c)) { None } else { Some(String::from_utf8_lossy(b).to_ascii_lowercase()) } }
+/// From a TLS handshake message (type 1, "client hello"), which may be cut short.
+pub fn sni(b: &[u8]) -> Sni {
+    (|| -> Option<Sni> { let w = |i: usize| b.get(i..i + 2).map(|x| u16::from_be_bytes([x[0], x[1]]) as usize); if *b.first()? != 1 { return Some(Sni::None) } let end = 4 + ((*b.get(1)? as usize) << 16 | w(2)?); let mut i = 38; i += 1 + *b.get(i)? as usize; i += 2 + w(i)?; i += 1 + *b.get(i)? as usize; i += 2;
+        loop { if i + 4 > end { return Some(Sni::None) } let (t, n) = (w(i)?, w(i + 2)?); if t == 0 { let d = b.get(i + 4..i + 4 + n)?; let l = u16::from_be_bytes([*d.get(3)?, *d.get(4)?]) as usize; return Some(clean(d.get(5..5 + l)?).map_or(Sni::None, Sni::Name)) } i += 4 + n } })().unwrap_or(Sni::More)
+}
+/// The same, as it's carried over TCP: in records of their own.
+pub fn tcp(b: &[u8]) -> Sni { let mut m = vec![]; let mut i = 0; while i + 5 <= b.len() && b[i] == 22 { let n = u16::from_be_bytes([b[i + 3], b[i + 4]]) as usize; m.extend_from_slice(&b[i + 5..(i + 5 + n).min(b.len())]); i += 5 + n } if m.is_empty() { Sni::None } else { sni(&m) } }
+/// The site asked for by an ordinary, unencrypted web request.
+pub fn http(b: &[u8]) -> Option<String> { if ![&b"GET "[..], b"POST ", b"HEAD ", b"PUT ", b"OPTIONS "].iter().any(|m| b.starts_with(m)) { return None } String::from_utf8_lossy(b).lines().skip(1).take(40).find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("host")).map(|(_, v)| v.trim().split(':').next().unwrap_or("").to_string())).and_then(|h| clean(h.as_bytes())) }
+
+// ------------------------------------------------------------ QUIC, used by Google, YouTube and others instead of TCP
+// Its first message is scrambled with a key anyone can work out from the message itself (RFC 9001, section 5.2).
+fn mac(k: &[u8], d: &[u8]) -> Vec<u8> { ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, k), d).as_ref().to_vec() }
+fn expand(k: &[u8], label: &str, n: usize) -> Vec<u8> { let l = format!("tls13 {label}"); let mut i = vec![0, n as u8, l.len() as u8]; i.extend_from_slice(l.as_bytes()); i.extend_from_slice(&[0, 1]); let mut o = mac(k, &i); o.truncate(n); o }
+fn keys(dcid: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<u8>) { const SALT: [u8; 20] = [0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad, 0xcc, 0xbb, 0x7f, 0x0a]; let c = expand(&mac(&SALT, dcid), "client in", 32); (expand(&c, "quic key", 16), expand(&c, "quic iv", 12), expand(&c, "quic hp", 16)) }
+fn var(b: &[u8], i: &mut usize) -> Option<usize> { let f = *b.get(*i)?; let n = 1 << (f >> 6); let mut v = (f & 63) as u64; for k in 1..n { v = v << 8 | *b.get(*i + k)? as u64 } *i += n; Some(v as usize) }
+/// The pieces of handshake in one first packet: where each goes, and what it says.
+pub fn quic(b: &[u8]) -> Option<(Vec<u8>, Vec<(usize, Vec<u8>)>)> {
+    if b.first()? & 0xf0 != 0xc0 || b.get(1..5)? != [0, 0, 0, 1] { return None } let mut i = 5; let n = *b.get(i)? as usize; let dcid = b.get(i + 1..i + 1 + n)?.to_vec(); if n > 20 { return None } i += 1 + n; i += 1 + *b.get(i)? as usize; let t = var(b, &mut i)?; i += t; let len = var(b, &mut i)?; let (pn, end) = (i, i + len); if end > b.len() || len < 24 { return None }
+    let (key, iv, hp) = keys(&dcid); use ring::aead::{quic::*, *}; let mask = HeaderProtectionKey::new(&AES_128, &hp).ok()?.new_mask(b.get(pn + 4..pn + 20)?).ok()?; let mut h = b[..pn + 4].to_vec(); h[0] ^= mask[0] & 15; let pl = (h[0] & 3) as usize + 1; let mut num = 0u64; for k in 0..pl { h[pn + k] ^= mask[k + 1]; num = num << 8 | h[pn + k] as u64 } h.truncate(pn + pl);
+    let mut nonce = [0u8; 12]; nonce.copy_from_slice(&iv); for (k, x) in num.to_be_bytes().iter().enumerate() { nonce[4 + k] ^= x } let mut d = b[pn + pl..end].to_vec(); let p = LessSafeKey::new(UnboundKey::new(&AES_128_GCM, &key).ok()?).open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(&h), &mut d).ok()?;
+    let mut o = vec![]; let mut i = 0; while i < p.len() { match p[i] { 0 | 1 => i += 1, 2 | 3 => { let more = p[i] == 3; i += 1; var(p, &mut i)?; var(p, &mut i)?; let n = var(p, &mut i)?; var(p, &mut i)?; for _ in 0..n * 2 + if more { 3 } else { 0 } { var(p, &mut i)?; } } 6 => { i += 1; let at = var(p, &mut i)?; let n = var(p, &mut i)?; o.push((at, p.get(i..i + n)?.to_vec())); i += n } _ => break } } Some((dcid, o))
+}
+/// Puts those pieces together, since Chromium spreads them over several packets and shuffles them.
+#[derive(Default)] pub struct Pieces(HashMap<u16, (Vec<u8>, Vec<(usize, Vec<u8>)>)>);
+impl Pieces { pub fn add(&mut self, port: u16, b: &[u8]) -> Sni { let Some((id, v)) = quic(b) else { return Sni::None }; if self.0.len() > 64 { self.0.clear() } let e = self.0.entry(port).or_default(); if e.0 != id { *e = (id, vec![]) } e.1.extend(v); if e.1.len() > 400 { self.0.remove(&port); return Sni::None }
+        let mut m: Vec<u8> = vec![]; let mut p: Vec<&(usize, Vec<u8>)> = e.1.iter().collect(); p.sort_by_key(|x| x.0); for (at, d) in p { if *at > m.len() { break } if at + d.len() > m.len() { let k = m.len() - at; m.extend_from_slice(&d[k..]) } } let r = if m.is_empty() { Sni::More } else { sni(&m) }; if r != Sni::More { self.0.remove(&port); } r } }
+#[cfg(test)]
+mod tests { use super::*;
+    pub fn made(site: &str, pad: usize) -> Vec<u8> { let mut x = vec![]; let mut ext = |t: u16, d: &[u8]| { x.extend_from_slice(&t.to_be_bytes()); x.extend_from_slice(&(d.len() as u16).to_be_bytes()); x.extend_from_slice(d) }; ext(51, &vec![9; pad]); let mut s = ((site.len() + 3) as u16).to_be_bytes().to_vec(); s.push(0); s.extend_from_slice(&(site.len() as u16).to_be_bytes()); s.extend_from_slice(site.as_bytes()); ext(0, &s); let mut b = vec![3, 3]; b.extend_from_slice(&[7; 32]); b.push(0); b.extend_from_slice(&[0, 2, 0x13, 1, 1, 0]); b.extend_from_slice(&(x.len() as u16).to_be_bytes()); b.extend(x); let n = b.len(); let mut m = vec![1, (n >> 16) as u8, (n >> 8) as u8, n as u8]; m.extend(b); m }
+    #[test] fn hello_finds_the_name() { let m = made("www.Example.com", 1200); assert_eq!(sni(&m), Sni::Name("www.example.com".into())); let mut r = vec![22, 3, 1]; r.extend_from_slice(&(m.len() as u16).to_be_bytes()); r.extend(&m); assert_eq!(tcp(&r), Sni::Name("www.example.com".into())); assert_eq!(tcp(&r[..900]), Sni::More); for n in 0..r.len() { tcp(&r[..n]); sni(&r[n..]); } assert_eq!(tcp(b"GET / HTTP/1.1"), Sni::None); assert_eq!(sni(&made("bad name\n", 3)), Sni::None) }
+    #[test] fn hello_plain_web() { assert_eq!(http(b"GET /x HTTP/1.1\r\nAccept: */*\r\nhost: Neverssl.com:80\r\n\r\n"), Some("neverssl.com".into())); assert_eq!(http(b"\x16\x03"), None) }
+    #[test] fn hello_quic_keys() { let k = keys(&[0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08]); let h = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>(); assert_eq!(h(&k.0), "1f369613dd76d5467730efcbe3b1a22d"); assert_eq!(h(&k.1), "fa044b2f42a3fd3b46fb255c"); assert_eq!(h(&k.2), "9f50449e04a0e810283a1e9933adedd2") }
+    /// First packets from a real Chromium 1243 build, which shuffles them and needs two.
+    #[test] fn hello_real_chromium() { let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"); let b = std::fs::read(d.join("chrome-tcp.bin")).unwrap(); assert!(b.len() > 1460); assert_eq!(tcp(&b), Sni::Name("tcp.wisp.example".into())); let mut p = Pieces::default(); let r = [0, 1].map(|n| p.add(9, &std::fs::read(d.join(format!("quic/chrome{n}.bin"))).unwrap())); assert!(r.contains(&Sni::Name("chrome.wisp.example".into())), "{r:?}") }
+    #[test] fn hello_quic_packets() { let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/quic"); let mut p = Pieces::default(); let mut last = Sni::None; let mut n = 0; while let Ok(b) = std::fs::read(d.join(format!("{n}.bin"))) { last = p.add(5000, &b); for c in 0..b.len().min(80) { quic(&b[..c]); } n += 1 } assert!(n > 0); assert_eq!(last, Sni::Name("quic.wisp.example".into())) }
+}

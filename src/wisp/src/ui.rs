@@ -24,7 +24,7 @@ impl Key { pub fn is(&self, c: char) -> bool { self.ctrl && !self.alt && self.ch
 pub enum Event { Key(Key), /** a key was let go (its Linux code) */ KeyUp(u16), Down { x: i32, y: i32, right: bool, clicks: u8, shift: bool }, Move { x: i32, y: i32, drag: bool }, Up { x: i32, y: i32 }, Wheel { x: i32, y: i32, dy: i32 }, Tick }
 
 pub type Rich = Vec<Vec<(char, crate::docx::Props)>>;
-pub enum Cmd { /** the Rescue a PC window */ Rescue, /** the Apps window */ Store, /** one of the built-in games */ Game(usize), /** the Send files window, with a file to offer */ Share(Option<PathBuf>), /** the full browser, at an address */ Full(String), SetPage(usize), /** restart into the BIOS settings */ Firmware, Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), /** an HTML app, shown without the browser's buttons */ AppPage(PathBuf), Program(PathBuf), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
+pub enum Cmd { /** the Network window: 0 where it goes, 1 safety, 2 Wi-Fi */ Net(u8), /** the Rescue a PC window */ Rescue, /** the Apps window */ Store, /** one of the built-in games */ Game(usize), /** the Send files window, with a file to offer */ Share(Option<PathBuf>), /** the full browser, at an address */ Full(String), SetPage(usize), /** restart into the BIOS settings */ Firmware, Term, Perf(u8), Theme(usize), File(PathBuf), NewDoc, Web(String), /** an HTML app, shown without the browser's buttons */ AppPage(PathBuf), Program(PathBuf), Files, Settings, Toast(String), Close, ForceClose, PowerOff, Reboot, Dirty }
 /// Wakes the main loop from a background thread.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 pub fn set_wake(fd: i32) { WAKE.store(fd, Relaxed) }
