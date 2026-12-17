@@ -19,6 +19,9 @@ pc() { wisp ctl pc; }
 bios() { wisp ctl bios; }
 games() { wisp ctl apps; }
 rescue() { wisp ctl rescue; }
+code() { if [ -n "$1" ]; then wisp ctl code "$(realpath "$1")"; else wisp ctl code; fi; }
+python() { [ -f "$1" ] || { echo "python: name a file to run, such as: python my_app.py"; return 1; }; echo "Checking what it needs..."; a=$(realpath "$1"); shift; pyrun plan "$a" 2>/dev/null | grep -q "^ready" || { echo "It needs packages first. Opening it in a window to get them."; wisp ctl py "$a"; return; }; pyrun run "$a" "$@"; }
+python3() { python "$@"; }
 net() { wisp ctl net "$1"; }
 send()  { [ $# = 0 ] && { wisp ctl share; return; }; for f in "$@"; do [ -f "$f" ] && wisp ctl share "$(realpath "$f")" || echo "send: can't find a file called '$f'"; done; }
 clone() { wisp clone "$@"; }
@@ -35,6 +38,7 @@ Wisp commands
   update         get the newest Wisp            update check   just look
   update back    return to the last version     report         save a hardware report
   games          games and optional apps        rescue         copy files off, clean or repair a PC
+  code [FILE]    write and run programs         python FILE    run a Python file here
   net            where your data goes           net safe       is this network safe?
   net wifi       signal, band and speed
   apps           list your apps                apps add FILE  add an app or web game

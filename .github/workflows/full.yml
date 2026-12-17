@@ -34,15 +34,32 @@ jobs:
           gh release view full-browser >/dev/null 2>&1 || gh release create full-browser --target "$GITHUB_SHA" --prerelease --latest=false --title "Full browser for Wisp" --notes "Chromium for Wisp. Install it from Wisp: Settings, Browser. Nothing here needs downloading by hand."
           gh release upload full-browser --clobber build/full/full.sfs
           gh release upload full-browser --clobber build/full/full.txt
-      # The optional apps borrow the full browser's libraries, so they're built against the same ones.
-      - name: Build the apps
-        run: |
-          sudo apt-get install -y debootstrap debian-archive-keyring git
-          sudo ./build-apps.sh
-      - name: Publish the apps
+      # The optional apps take a long time to build, so they're only built again when something in them has changed. (A note of
+      # what they were built from is kept beside them.) To build them regardless, delete "stamp.txt" from the "apps" release.
+      - name: See which apps changed
+        id: apps
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view apps >/dev/null 2>&1 || gh release create apps --target "$GITHUB_SHA" --prerelease --latest=false --title "Apps for Wisp" --notes "Optional apps. Install them from Wisp: Apps, on the home screen. Nothing here needs downloading by hand. Each app's licence is inside it, and src/apps says exactly which source it was built from."
+          mkdir -p build/apps; gh release download apps --pattern stamp.txt --pattern apps.txt --dir build/apps || true
+          have() { grep -qx "$1 $2" build/apps/stamp.txt 2>/dev/null; }
+          have apps "$(src/apps/stamp)" && echo "apps=same" >> "$GITHUB_OUTPUT"
+          have python "$(src/apps/stamp python)" && grep -q "^app python " build/apps/apps.txt && echo "python=same" >> "$GITHUB_OUTPUT"; true
+      - name: Build Moonlight and Stremio
+        if: steps.apps.outputs.apps != 'same'
+        run: |
+          sudo apt-get install -y debootstrap debian-archive-keyring git
+          old=$(grep "^app python " build/apps/apps.txt 2>/dev/null || true); sudo ./build-apps.sh
+          [ -z "$old" ] || echo "$old" | sudo tee -a build/apps/apps.txt
+      - name: Build Python
+        if: steps.apps.outputs.python != 'same'
+        run: sudo ./build-python.sh
+      - name: Publish the apps
+        if: steps.apps.outputs.apps != 'same' || steps.apps.outputs.python != 'same'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view apps >/dev/null 2>&1 || gh release create apps --target "$GITHUB_SHA" --prerelease --latest=false --title "Apps for Wisp" --notes "Optional apps. Install them from Wisp: Apps, on the home screen. Nothing here needs downloading by hand. Each app's licence is inside it, and src/apps and src/python say exactly what it was built from."
           gh release upload apps --clobber build/apps/*.sfs
           gh release upload apps --clobber build/apps/apps.txt
+          printf 'apps %s\npython %s\n' "$(src/apps/stamp)" "$(src/apps/stamp python)" > stamp.txt; gh release upload apps --clobber stamp.txt

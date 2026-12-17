@@ -1,0 +1,1 @@
+libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-libgallium libgbm1 perl perl-base debconf media-types mailcap openssl xauth init-system-helpers sensible-utils ucf python3-distutils python3-lib2to3 alsa-ucm-conf alsa-topology-conf systemd dpkg tar

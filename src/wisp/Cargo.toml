@@ -1,6 +1,6 @@
 [package]
 name = "wisp"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 
 [dependencies]
@@ -21,6 +21,7 @@ url = "2"
 rquickjs = { version = "0.15", default-features = false, features = ["loader", "rust-alloc"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 mimalloc = { version = "0.1.52", default-features = false }
+x11rb = { version = "0.14.0", default-features = false, features = ["xtest", "damage", "xfixes"] }
 
 [profile.release]
 opt-level = 3

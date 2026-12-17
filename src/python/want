@@ -1,0 +1,8 @@
+python3.13 python3.13-tk python3-pip-whl python3-setuptools-whl
+busybox-static libc-bin tzdata ca-certificates
+xvfb xkb-data x11-xkb-utils
+fonts-dejavu-core fonts-liberation fontconfig-config
+libgl1 libegl1 libopengl0 libglib2.0-0t64 libsm6 libice6 libxrender1 libxext6 libxi6 libxtst6 libxrandr2 libxcursor1 libxinerama1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1
+libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1
+libx11-xcb1 libva2 libva-drm2 libva-x11-2 libvdpau1 libxss1 libxv1 libxxf86vm1 libpulse0 libportaudio2
+libstdc++6 libgomp1 libatomic1 libusb-1.0-0 libasound2t64 libffi8 libssl3t64 libsqlite3-0

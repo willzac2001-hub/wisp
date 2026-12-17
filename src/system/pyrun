@@ -1,0 +1,33 @@
+#!/bin/sh
+# Runs something inside the Python add-on, as an ordinary user who can see your Documents, the app's own folder, other USB drives
+# and this PC's cameras and serial ports. Not the rest of Wisp, its settings, or the PC's own drives.
+#   pyrun plan|get|run|pack APP.py [ARGS]   pyrun tidy [all]   pyrun screen NUMBER WIDTHxHEIGHT DPI LAYOUT   pyrun off
+export PATH=/bin:/sbin; R=/py; K=/run/pyx
+[ "$1" = off ] && { umount -l $R 2>/dev/null; exit 0; }
+if [ "$1" != in ]; then
+  [ -d $R/usr ] || umount -l $R 2>/dev/null   # its stick was pulled out
+  P=; for a in /data/apps /ram/apps /usb/wisp/apps; do [ -f $a/python.sfs ] && { P=$a/python.sfs; break; }; done
+  if [ -z "$P" ]; then /bin/full space >/dev/null 2>&1; [ -f /data/apps/python.sfs ] && P=/data/apps/python.sfs; else mountpoint -q /data || /bin/full space >/dev/null 2>&1; fi
+  mkdir -p $R $K; chmod 1777 $K; if ! mountpoint -q $R; then [ -n "$P" ] || { echo "error Python isn't installed"; exit 5; }; modprobe -a loop squashfs 2>/dev/null; mount -t squashfs -o loop,ro,nodev "$P" $R || { echo "error Python couldn't be opened"; exit 5; }; fi
+  exec unshare -m /bin/sh /bin/pyrun in "$@"
+fi
+shift; mount --make-rprivate / 2>/dev/null; H=$R/home/wisp; D=/usb/Documents
+G=/usb/wisp/python; mountpoint -q /data && G=/data/python; mkdir -p $G; chown 1000:1000 $G 2>/dev/null
+mount -t proc proc $R/proc; mount --rbind /sys $R/sys; mount --rbind /dev $R/dev; mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $R/dev/shm 2>/dev/null
+for t in run tmp media; do mount -t tmpfs -o mode=755,nosuid,nodev tmpfs $R/$t; done; chmod 1777 $R/tmp; mkdir -p $R/tmp/.X11-unix; mount --bind $K $R/tmp/.X11-unix
+mount -t tmpfs -o mode=755,uid=1000,gid=1000,nosuid,nodev tmpfs $H; mkdir -p $H/Documents; chown 1000:1000 $H/Documents; [ -d $D ] && mount --bind $D $H/Documents
+for m in /media/*; do [ -d "$m" ] && mkdir -p "$R$m" && mount --bind "$m" "$R$m"; done; mount --bind $G $R/pkgs; [ -e /run/safe.open ] && { : > $R/run/private; rm -rf $G/pyc; }
+cp /etc/resolv.conf $R/run/resolv.conf; echo '127.0.0.1 localhost wisp' > $R/run/hosts; ln -s "../usr/share/zoneinfo/${TZNAME:-Europe/London}" $R/run/localtime; cp /bin/pyapp.py $R/run/pyapp.py; [ -f "$WISP_CA" ] && cat $R/etc/ssl/certs/ca-certificates.crt "$WISP_CA" > $R/run/ca.pem && export SSL_CERT_FILE=/run/ca.pem PIP_CERT=/run/ca.pem; [ -f "$WISP_CA" ] || export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt PIP_CERT=/etc/ssl/certs/ca-certificates.crt
+chmod 666 /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/ptmx /dev/video* /dev/media* /dev/ttyUSB* /dev/ttyACM* /dev/hidraw* 2>/dev/null; chmod 666 /dev/bus/usb/*/* 2>/dev/null
+W=$1; shift; unset LD_LIBRARY_PATH
+user() { cd $R && exec chroot . /usr/bin/python3 -I -c 'import os, sys; os.setgroups([29, 44, 20]); os.setgid(1000); os.setuid(1000); os.umask(0o022); os.chdir("/home/wisp"); k = "HOME USER LOGNAME LANG PATH TERM DISPLAY XDG_RUNTIME_DIR SSL_CERT_FILE PIP_CERT HTTPS_PROXY HTTP_PROXY NO_PROXY QT_SCALE_FACTOR COLUMNS LINES".split(); os.execve(sys.argv[1], sys.argv[1:], {x: os.environ[x] for x in k if x in os.environ})' "$@"; }
+export HOME=/home/wisp USER=wisp LOGNAME=wisp LANG=C.UTF-8 XDG_RUNTIME_DIR=/tmp/run PATH=/bin:/sbin:/usr/bin:/usr/sbin; /bin/mkdir -m 700 $R/tmp/run; /bin/chown 1000:1000 $R/tmp/run
+case $W in
+  screen) # a screen that isn't there, which Wisp draws in a window
+    N=$1; /bin/rm -f $K/X$N $K/fb$N/*; /bin/mkdir -p $K/fb$N; /bin/chown 1000:1000 $K/fb$N
+    printf 'xkb_keymap { xkb_keycodes { include "evdev+aliases(qwerty)" }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { include "pc+%s+inet(evdev)" }; };\n' "$4" > $R/run/keys; echo "$2 $3" > $R/run/size
+    user /bin/sh -c 'read z d < /run/size; mkdir -p /tmp/.X11-unix; Xvfb :'$N' -screen 0 ${z}x24 -dpi $d -nocursor -fbdir /tmp/.X11-unix/fb'$N' -nolisten tcp -noreset -s 0 -xkbdir /usr/share/X11/xkb 2>/tmp/x.log & x=$!; trap "kill $x; exit" TERM HUP INT; i=0; while [ $i -lt 100 ] && [ ! -S /tmp/.X11-unix/X'$N' ]; do sleep .05; i=$((i+1)); done; xkbcomp -w 0 /run/keys :'$N' 2>/dev/null; echo up; wait $x';;
+  tidy) user /usr/bin/python3 /run/pyapp.py tidy "$@";;
+  *) A=$1; shift; d=${A%/*}; case "$A" in $D/*) I=/home/wisp/Documents${A#$D}; if [ "$d" = $D ]; then /bin/chown 1000:1000 $D "$A"; else /bin/chown -R 1000:1000 "$d"; fi 2>/dev/null;; /media/*) I=$A;; *) n=${d##*/}; /bin/mkdir -p "$H/$n"; /bin/chown -R 1000:1000 "$d" 2>/dev/null; /bin/mount --bind "$d" "$H/$n"; I=/home/wisp/$n/${A##*/};; esac
+    user /usr/bin/python3 /run/pyapp.py $W "$I" "$@";;
+esac

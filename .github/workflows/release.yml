@@ -26,6 +26,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y curl xz-utils kmod squashfs-tools mtools dosfstools fdisk cpio grub-common musl-tools python3
           rustup target add x86_64-unknown-linux-musl
+      - name: Keep the parts of Wisp that rarely change
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src/wisp/target
+          key: wisp-${{ hashFiles('src/wisp/Cargo.lock') }}
       - name: Download the ready-made parts
         run: ./fetch.sh
       - name: Build

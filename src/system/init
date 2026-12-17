@@ -84,7 +84,7 @@ while :; do
   [ -n "$splash" ] && { kill $splash 2>/dev/null; wait $splash 2>/dev/null; splash=; }
   /bin/wisp 2>/tmp/wisp.log; r=$?
   case $r in
-    10|11) sync; [ -e /run/safe.open ] && /bin/safe close; umount /media/* 2>/dev/null; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; sync
+    10|11) pkill -9 -u 1000; umount -l /py 2>/dev/null; sync; [ -e /run/safe.open ] && /bin/safe close; umount /media/* 2>/dev/null; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; sync
            umount /data 2>/dev/null; mount -o remount,ro /usb 2>/dev/null; umount /usb 2>/dev/null; umount /disk 2>/dev/null
            [ $r = 10 ] && poweroff -f; reboot -f ;;
     1) [ -e /run/locked ] && { sleep 2; continue; }; cat /tmp/wisp.log; echo "Starting a plain text prompt instead."; setsid cttyhack sh ;;

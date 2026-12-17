@@ -82,10 +82,18 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - radio.rs: signal, roaming, band (freq_list in wifi.conf), channels, what's slow. When the signal is weak it scans, and wpa_supplicant moves by itself (net_closer)
 - Tested on pretend networks with a real impostor and a copycat Wi-Fi. [ ] Check on the Acer and the HP: band change, moving between boxes, routes
 
+## 0.15.0
+- [x] Code (code.rs): editor with colours, files, tabs, find, undo, indenting, Run, jump to the line of an error
+- [x] Python add-on (build-python.sh, src/python): Debian's Python 3.13, Tk, pip and Xvfb, self-contained, 44 MB, in the "apps" release. It doesn't need the full browser
+- pyrun starts things inside it as uid 1000, in a mount namespace with only Documents, the app's folder, /media, cameras and serial ports. pyapp.py works out packages (requirements.txt, pyproject.toml, or the imports), asks first with the size, downloads with resume into /data/python/store, and installs into /data/python/env/<hash of the list>
+- "Keep its packages with it" copies the wheels into the app's own "wheels" folder, for another Wisp with no internet
+- xview.rs shows windowed apps: copies Xvfb's framebuffer and acts as window manager, mouse, keyboard and clipboard. No OpenGL and no sound yet
+- Tested: Tkinter, Matplotlib, OpenCV, PyQt6, Pygame (60 fps), CustomTkinter; offline; encrypted files; clean power-off. [ ] Check on the laptops: a USB webcam, a serial adapter
+- [x] Publishing only rebuilds Moonlight, Stremio and Python when they change (src/apps/stamp), and keeps Wisp's compiled parts between builds
+
 ## Next, agreed order
-1. 0.15 Code: an editor with coloured code, line numbers and Run, with Python included and working offline (Will, 17 December: for work and home PCs that don't have VS Code or don't allow installs)
-2. Easy installer for Windows
-3. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive
+1. Easy installer for Windows
+2. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive
 
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
