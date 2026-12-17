@@ -9,13 +9,18 @@ cp $(find $A/wireless-regdb -name 'regulatory.db*') $O/drv/firmware/
 # Tools for setting up and checking the extra space on the stick that the full browser uses.
 mkdir -p $O/drv/tools; for p in e2fsprogs e2fsprogs-libs libcom_err libblkid libuuid libeconf; do find $A/$p \( -name mke2fs -o -name e2fsck -o -name "lib*.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/mke2fs ]
 for p in cryptsetup cryptsetup-libs device-mapper-libs json-c popt; do find $A/$p \( -name cryptsetup -o -name "lib*.so*" \) ! -type d -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/cryptsetup ]   # for the encrypted safe
+for p in ntfs-3g-progs ntfs-3g-libs dosfstools; do find $A/$p \( -name ntfsfix -o -name fsck.fat -o -name "libntfs-3g.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/ntfsfix ] && [ -x $O/drv/tools/fsck.fat ]   # for Rescue a PC
+# Start-up code for a PC whose whole drive is Wisp's. The same as the stick's, but it looks for that drive.
+G="chain loadenv png gfxmenu halt reboot part_gpt ext2 font part_msdos fat normal configfile search search_label search_fs_uuid linux echo test all_video gfxterm"
+printf 'set wispcore=2\nexport wispcore\nsearch --no-floppy --label --set=root WISPDISK\nset prefix=($root)/boot/grub\nconfigfile ($root)/boot/grub/grub.cfg\n' > $O/disk.cfg
+grub-mkimage -d dl/x/grub-pc-bin/usr/lib/grub/i386-pc -O i386-pc -c $O/disk.cfg -p /boot/grub -o $O/drv/tools/core.img biosdisk vbe vga video $G; [ $(stat -c%s $O/drv/tools/core.img) -lt $((2047*512)) ]
 R=$O/root; mkdir -p $R/{bin,sbin,proc,sys,dev,etc,lib/firmware,run}
 cp $A/busybox-static/bin/busybox.static $R/bin/busybox; for c in $($R/bin/busybox --list); do ln -sf /bin/busybox $R/bin/$c; done; ln -sf /bin/busybox $R/sbin/modprobe
 cp src/wisp/target/x86_64-unknown-linux-musl/release/wisp $R/bin/wisp; cp $A/wpa_supplicant/sbin/wpa_supplicant $R/bin/
 find $A/{musl,libnl3,libssl3,libcrypto3,dbus-libs,pcsc-lite-libs} \( -name 'libnl-3.so*' -o -name 'libnl-genl-3.so*' -o -name 'libssl.so*' -o -name 'libcrypto.so*' -o -name 'libdbus-1.so*' -o -name 'libpcsclite.so*' -o -name 'ld-musl*' -o -name 'libc.musl*' \) -exec cp -P {} $R/lib/ \;
 for f in network dhcp sticks safe full full-inner full-modprobe; do install -m755 src/system/$f $R/bin/$f; done; install -m755 src/system/init $R/init; install -m644 src/system/shrc $R/etc/shrc; install -m755 src/system/getupdate $R/getupdateWisp; ln -sf /getupdateWisp $R/getupdate
 mkdir -p $R/etc/boot; cp src/system/boot/* $R/etc/boot/; cp /usr/share/grub/ascii.pf2 $R/etc/boot/unicode.pf2; $R/bin/wisp art $R/etc/boot
-echo 'blacklist nvme' > $R/etc/modprobe.conf   # a PC's own drive is only ever opened on request
+printf 'blacklist nvme\nblacklist vmd\n' > $R/etc/modprobe.conf   # a PC's own drive is only ever opened on request
 echo 'root:x:0:0::/:/bin/sh' > $R/etc/passwd; echo 'root:x:0:' > $R/etc/group; : > $R/etc/resolv.conf; printf '%s\n' '$MODALIAS=.* 0:0 660 @modprobe -b "$MODALIAS"' '(null|zero|full|random|urandom|tty|ptmx) 0:0 666' 'dri/card.* 0:44 660' 'dri/render.* 0:106 666' 'snd/.* 0:29 660' > $R/etc/mdev.conf
 (cd $R && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -9 --check=crc32) > $O/start.img
 mksquashfs $O/drv $O/drivers.sfs -noappend -all-root -comp xz -Xbcj x86 -b 1M -quiet -no-progress
@@ -25,7 +30,6 @@ cp dl/x/shim-signed/usr/lib/shim/shimx64.efi.signed $E/EFI/BOOT/BOOTX64.EFI; cp 
 cp $R/etc/boot/grub.cfg $E/EFI/debian/grub.cfg; cp $R/etc/boot/* $E/boot/grub/; mkdir -p $E/boot/grub/fonts; mv $E/boot/grub/unicode.pf2 $E/boot/grub/fonts/
 { printf '# GRUB Environment Block\nwait=5\npick=wisp\ntrial=0\n'; } > $E/boot/grub/grubenv; while [ $(stat -c%s $E/boot/grub/grubenv) -lt 1024 ]; do printf '#' >> $E/boot/grub/grubenv; done
 printf 'set wispcore=2\nexport wispcore\nsearch --no-floppy --label --set=root WISP\nset prefix=($root)/boot/grub\nconfigfile ($root)/boot/grub/grub.cfg\n' > $O/early.cfg
-G="chain loadenv png gfxmenu halt reboot part_gpt ext2 font part_msdos fat normal configfile search search_label linux echo test all_video gfxterm"
 grub-mkimage -d dl/x/grub-efi-ia32-bin/usr/lib/grub/i386-efi -O i386-efi -c $O/early.cfg -p /boot/grub -o $E/EFI/BOOT/BOOTIA32.EFI $G
 grub-mkimage -d dl/x/grub-pc-bin/usr/lib/grub/i386-pc -O i386-pc -c $O/early.cfg -p /boot/grub -o $O/core.img biosdisk vbe vga video $G
 cp src/system/READ-ME-FIRST.txt $E/

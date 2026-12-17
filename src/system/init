@@ -29,10 +29,18 @@ case "$opt" in *wisp.disk=*) u=${opt#*wisp.disk=}; u=${u%% *}; say 45 "Opening W
     [ $((n % 10)) = 5 ] && load; usleep 100000; n=$((n+1))
   done;;
 esac
+# Or Wisp has a whole drive of its own. Look for that one by its number.
+case "$opt" in *wisp.own=*) u=${opt#*wisp.own=}; u=${u%% *}; say 45 "Finding Wisp's drive"; modprobe -a vmd nvme ahci 2>/dev/null; n=0
+  while [ $n -lt 200 ]; do
+    d=$(blkid 2>/dev/null | grep " UUID=\"$u\"" | head -n1 | cut -d: -f1)
+    [ -n "$d" ] && mount -t vfat -o rw,noatime,uid=1000,gid=1000,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && { : > /run/own; break; }
+    [ $((n % 10)) = 5 ] && load; usleep 100000; n=$((n+1))
+  done;;
+esac
 # Otherwise find our stick by its name. Slow USB ports can take a few seconds to wake up.
-[ -e /run/disk ] || say 45 "Finding your stick"
+[ -e /run/disk ] || [ -e /run/own ] || say 45 "Finding your stick"
 n=0
-while [ ! -e /run/disk ] && [ $n -lt 250 ]; do
+while [ ! -e /run/disk ] && [ ! -e /run/own ] && [ $n -lt 250 ]; do
   d=$(blkid 2>/dev/null | grep 'LABEL="WISP"' | head -n1 | cut -d: -f1)
   [ -n "$d" ] && mount -t vfat -o rw,noatime,uid=1000,gid=1000,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && break
   [ $((n % 10)) = 5 ] && load

@@ -17,7 +17,7 @@ fn ask<T>(fd: i32, no: u32, t: &mut T) -> bool { let r = 3u64 << 30 | (std::mem:
 
 /// Tells the driver that the picture changed. That can wait for the screen's next refresh, so it has a thread of its own.
 struct Shout { m: Mutex<(bool, bool)>, c: Condvar }
-pub struct Drm { fd: i32, fb: u32, shout: Arc<Shout>, t: Option<std::thread::JoinHandle<()>>, pub w: i32, pub h: i32, pub stride: usize, pub mem: *mut u8, pub len: usize }
+pub struct Drm { crtcs: Vec<u32>, fd: i32, fb: u32, shout: Arc<Shout>, t: Option<std::thread::JoinHandle<()>>, pub w: i32, pub h: i32, pub stride: usize, pub mem: *mut u8, pub len: usize }
 impl Drm {
     pub fn open() -> Option<Drm> {
         let mut v: Vec<_> = std::fs::read_dir("/dev/dri").ok()?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("card")).collect(); v.sort();
@@ -41,8 +41,13 @@ impl Drm {
         if !shown { libc::munmap(mem, d.size as usize); return None }
         let shout = Arc::new(Shout { m: Mutex::new((false, false)), c: Condvar::new() }); let s = shout.clone(); let fb = f.id;
         let t = std::thread::Builder::new().stack_size(64 << 10).spawn(move || { let mut g = s.m.lock().unwrap(); loop { while !g.0 && !g.1 { g = s.c.wait(g).unwrap() } if g.1 { return } g.0 = false; drop(g); let mut d = Dirty { fb, ..Default::default() }; ask(fd, 0xB1, &mut d); g = s.m.lock().unwrap() } }).ok();
-        Some(Drm { fd, fb, shout, t, w: w as i32, h: h as i32, stride: d.pitch as usize, mem: mem as *mut u8, len: d.size as usize })
+        Some(Drm { crtcs: screens.iter().map(|s| s.1).collect(), fd, fb, shout, t, w: w as i32, h: h as i32, stride: d.pitch as usize, mem: mem as *mut u8, len: d.size as usize })
     } }
+    /// Have the graphics chip warm every colour. False if this one can't.
+    pub fn night(&self, m: (u32, u32)) -> bool {
+        #[repr(C)] #[derive(Default)] struct Lut { crtc: u32, n: u32, r: u64, g: u64, b: u64 } let mut all = !self.crtcs.is_empty();
+        for id in &self.crtcs { let mut k = Crtc { id: *id, ..Default::default() }; if !ask(self.fd, 0xA1, &mut k) || k.gamma < 2 { all = false; continue } let n = k.gamma; let ramp = |x: u32| (0..n).map(|i| (i as u64 * 65535 / (n as u64 - 1) * x as u64 / 256) as u16).collect::<Vec<u16>>(); let (r, g, b) = (ramp(256), ramp(m.0), ramp(m.1)); let mut l = Lut { crtc: *id, n, r: r.as_ptr() as u64, g: g.as_ptr() as u64, b: b.as_ptr() as u64 }; all &= ask(self.fd, 0xA5, &mut l) } all
+    }
     pub fn changed(&self) { let mut g = self.shout.m.lock().unwrap(); if !g.0 { g.0 = true; self.shout.c.notify_one() } }
 }
 impl Drop for Drm { fn drop(&mut self) { self.shout.m.lock().unwrap().1 = true; self.shout.c.notify_one(); if let Some(t) = self.t.take() { let _ = t.join(); } unsafe { let mut f = [self.fb, 0]; ask(self.fd, 0xD0, &mut f); /* leave the picture up until the next program draws */ libc::munmap(self.mem as *mut c_void, self.len); libc::ioctl(self.fd, 0x641f as _, 0); libc::close(self.fd); } let _ = std::fs::remove_file("/run/screen"); } }

@@ -27,6 +27,19 @@ pub fn to_firmware() -> Result<(), String> {
     if let Ok(f) = std::fs::File::open(&p) { use std::os::fd::AsRawFd; let mut v: libc::c_long = 0; unsafe { if libc::ioctl(f.as_raw_fd(), 0x8008_6601u32 as _, &mut v) == 0 && v & 0x10 != 0 { v &= !0x10; libc::ioctl(f.as_raw_fd(), 0x4008_6602u32 as _, &v); } } }
     std::fs::write(&p, b).map_err(|e| format!("This PC wouldn't allow it ({e}). Tap its settings key as it starts instead."))
 }
+pub fn uefi() -> bool { std::path::Path::new(VARS).join(format!("BootOrder-{GUID}")).exists() }
+/// Does the firmware's start-up list mention this file?
+pub fn knows(file: &str) -> bool { let want: Vec<u8> = file.to_lowercase().encode_utf16().flat_map(|c| c.to_le_bytes()).collect(); var("BootOrder").unwrap_or_default().chunks_exact(2).any(|c| var(&format!("Boot{:04X}", u16::from_le_bytes([c[0], c[1]]))).map_or(false, |v| { let v = v.to_ascii_lowercase(); v.windows(want.len()).any(|w| w == want) })) }
+/// What the firmware stores for one thing it can start: a name, which partition, and which file on it.
+fn entry(name: &str, part: u32, start: u64, size: u64, id: [u8; 16], gpt: bool, file: &str) -> Vec<u8> {
+    let wide = |t: &str| t.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>(); let mut p = vec![4, 1, 42, 0]; p.extend(part.to_le_bytes()); p.extend(start.to_le_bytes()); p.extend(size.to_le_bytes()); p.extend(id); p.extend(if gpt { [2, 2] } else { [1, 1] }); let f = wide(file); p.extend([4, 4]); p.extend((f.len() as u16 + 4).to_le_bytes()); p.extend(f); p.extend([0x7f, 0xff, 4, 0]);
+    let mut o = 1u32.to_le_bytes().to_vec(); o.extend((p.len() as u16).to_le_bytes()); o.extend(wide(name)); o.extend(p); o
+}
+/// Add something to the top of the firmware's start-up list.
+pub fn add(name: &str, part: u32, start: u64, size: u64, id: [u8; 16], gpt: bool, file: &str) -> Result<(), String> {
+    let no = |e: std::io::Error| format!("this PC's firmware didn't allow it: {e}"); let put = |n: &str, v: &[u8]| { let mut b = vec![7, 0, 0, 0]; b.extend(v); std::fs::write(format!("{VARS}/{n}-{GUID}"), b).map_err(no) };
+    let n = (0..0x200u16).find(|n| !std::path::Path::new(&format!("{VARS}/Boot{n:04X}-{GUID}")).exists()).ok_or("this PC's start-up list is full")?; put(&format!("Boot{n:04X}"), &entry(name, part, start, size, id, gpt, file))?; let mut o = n.to_le_bytes().to_vec(); o.extend(var("BootOrder").unwrap_or_default()); put("BootOrder", &o)
+}
 pub fn next(n: u16) -> Result<(), String> { let mut b = vec![7, 0, 0, 0]; b.extend(n.to_le_bytes()); std::fs::write(format!("{VARS}/BootNext-{GUID}"), b).map_err(|e| format!("This PC didn't allow it: {e}")) }
 pub fn env(k: &str) -> Option<String> { std::fs::read_to_string(grub().join("grubenv")).ok()?.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|s| s.into()) }
 /// If we only got here because the boot menu gave up on a new version, put the old one back for good.

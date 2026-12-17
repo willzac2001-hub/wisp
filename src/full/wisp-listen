@@ -8,5 +8,6 @@ while read -r what with <&3; do
       if ! pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null; then touch /run/user/1000/starting; WISP_FLAGS=$with wisp-chromium &
       elif ! swaymsg -t get_tree | grep -q '"app_id": "chromium'; then go --new-window $with & elif [ $what = open ]; then go "$with" & fi;;
     app) wisp-app "$with" & ;; web) pgrep -u $(id -u) -f '^/usr/lib/chromium/chromium ' >/dev/null || touch /run/user/1000/starting; wisp-web "$with" & ;;
+    night) pkill -x wlsunset; with=${with%%[!0-9]*}; [ "${with:-0}" -ge 2000 ] && { sleep .2; wlsunset -T $((with + 1)) -t $with -S 07:00 -s 19:00 >/dev/null 2>&1 & } ;;
     volume) wisp-sound "$with%";; quit) wisp-leave all;; esac
 done

@@ -8,17 +8,20 @@ use crate::{clone, files, full, ram, ui}; use std::path::{Path, PathBuf}; use st
 pub static STATE: Mutex<State> = Mutex::new(State { busy: false, looked: false, line: String::new(), done: 0.0, places: vec![] });
 const AT: &str = "/run/pc"; const MARK: &str = ".wisp-folder"; const BEGIN: &str = "### Wisp: added by Wisp, and removed by it too ###"; const END: &str = "### end of Wisp ###";
 /// Is this Wisp running from a PC's own drive already?
-pub fn inside() -> bool { Path::new("/run/disk").exists() }
+pub fn inside() -> bool { folder() || Path::new("/run/own").exists() }
+/// …and in a folder of another Linux there, rather than having the whole drive?
+pub fn folder() -> bool { Path::new("/run/disk").exists() }
 fn rd(p: impl AsRef<Path>) -> String { std::fs::read_to_string(p).unwrap_or_default() }
 fn sh(c: &str, a: &[&str]) -> Result<String, String> { let o = std::process::Command::new(c).args(a).output().map_err(|e| e.to_string())?; if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).into()) } else { Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("it was refused").into()) } }
 fn field(l: &str, k: &str) -> String { l.split(&format!(" {k}=\"")).nth(1).and_then(|r| r.split('"').next()).unwrap_or("").into() }
 fn secure() -> bool { std::fs::read("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").map_or(false, |v| v.get(4) == Some(&1)) }
 /// Unmounts whatever happens.
-struct Held; impl Held { fn open(p: &Place, write: bool) -> Result<Held, String> { let _ = std::fs::create_dir_all(AT); let _ = sh("umount", &[AT]); sh("mount", &["-t", "ext4", "-o", if write { "rw,noatime" } else { "ro,noload" }, &format!("/dev/{}", p.dev), AT]).map_err(|e| format!("that drive couldn't be opened: {e}"))?; Ok(Held) } }
+struct Held; impl Held { fn open(p: &Place, write: bool) -> Result<Held, String> { if write { crate::rescue::read_only(&p.dev, false) } let _ = std::fs::create_dir_all(AT); let _ = sh("umount", &[AT]); sh("mount", &["-t", "ext4", "-o", if write { "rw,noatime" } else { "ro,noload" }, &format!("/dev/{}", p.dev), AT]).map_err(|e| format!("that drive couldn't be opened: {e}"))?; Ok(Held) } }
 impl Drop for Held { fn drop(&mut self) { unsafe { libc::sync() } if sh("umount", &[AT]).is_err() { let _ = sh("umount", &["-l", AT]); } } }
 
 /// Linux systems on this PC's own drives that Wisp could live in.
 fn find() -> Result<Vec<Place>, String> {
+    if crate::rescue::hands_off() { return Err(crate::rescue::OFF.into()) }
     for m in ["nvme", "ahci", "ext4"] { let _ = sh("modprobe", &[m]); } for _ in 0..20 { std::thread::sleep(std::time::Duration::from_millis(150)); if Path::new("/dev/nvme0n1").exists() { break } } std::thread::sleep(std::time::Duration::from_millis(600));
     let t = sh("blkid", &[])?; if t.contains("TYPE=\"swsuspend\"") { return Err("the Linux on this PC is asleep (hibernating), so its drive can't be changed safely. Start it, shut it down fully, then try again".into()) } let mut v = vec![];
     for l in t.lines().filter(|l| field(l, "TYPE") == "ext4" && field(l, "LABEL") != "WISPDATA") { let Some(dev) = l.split(':').next().and_then(|d| d.strip_prefix("/dev/")) else { continue }; let real = std::fs::canonicalize(format!("/sys/class/block/{dev}")).unwrap_or_default().to_string_lossy().to_string(); if real.contains("/usb") || real.contains("/virtual/") { continue } let uuid = field(l, "UUID"); if uuid.is_empty() || !uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { continue }

@@ -2,24 +2,26 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod games; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod games; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-pub struct Screen { fd: i32, len: usize, pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32), drm: Option<drm::Drm> }
+pub struct Screen { fd: i32, len: usize, pub w: i32, pub h: i32, stride: usize, bpp: usize, mem: *mut u8, shadow: Vec<u32>, cur: Option<Rect>, rgb: (u32, u32, u32, u32, u32, u32), drm: Option<drm::Drm>, /** night light: what's set, and what to do to each pixel if the graphics chip can't */ night: u32, mix: Option<(u32, u32)> }
 impl Screen {
-    pub fn open() -> Option<Screen> { if let Some(d) = drm::Drm::open() { return Some(Screen { fd: -1, len: 0, w: d.w, h: d.h, stride: d.stride, bpp: 4, mem: d.mem, shadow: vec![0xff000001; (d.w * d.h) as usize], cur: None, rgb: (16, 8, 8, 8, 0, 8), drm: Some(d) }) } unsafe {
+    pub fn open() -> Option<Screen> { if let Some(d) = drm::Drm::open() { return Some(Screen { fd: -1, len: 0, w: d.w, h: d.h, stride: d.stride, bpp: 4, mem: d.mem, shadow: vec![0xff000001; (d.w * d.h) as usize], cur: None, rgb: (16, 8, 8, 8, 0, 8), drm: Some(d), night: 0, mix: None }) } unsafe {
         let fd = libc::open(c"/dev/fb0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if fd < 0 { return None }
         let mut v = [0u32; 40]; let mut f = [0u8; 80]; if libc::ioctl(fd, 0x4600 as _, v.as_mut_ptr()) < 0 || libc::ioctl(fd, 0x4602 as _, f.as_mut_ptr()) < 0 { return None }
         let (w, h, bpp) = (v[0] as i32, v[1] as i32, v[6] as usize / 8); let rgb = (v[8], v[9], v[11], v[12], v[14], v[15]);
         let len = u32::from_ne_bytes(f[24..28].try_into().unwrap()) as usize; let stride = u32::from_ne_bytes(f[48..52].try_into().unwrap()) as usize;
         if bpp < 2 || w < 320 { return None } let mem = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0); if mem == libc::MAP_FAILED { return None }
-        Some(Screen { fd, len, w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb, drm: None })
+        Some(Screen { fd, len, w, h, stride, bpp, mem: mem as *mut u8, shadow: vec![0xff000001; (w * h) as usize], cur: None, rgb, drm: None, night: 0, mix: None })
     } }
     /// Ask the driver to show our picture again after another program had the screen.
     fn wake(&self) { if self.drm.is_some() { return } unsafe { let mut v = [0u32; 40]; if libc::ioctl(self.fd, 0x4600 as _, v.as_mut_ptr()) >= 0 { v[4] = 0; v[5] = 0; v[21] = 128; libc::ioctl(self.fd, 0x4601 as _, v.as_mut_ptr()); } libc::ioctl(self.fd, 0x4611 as _, 0); } }
-    fn put(&self, x: i32, y: i32, px: &[u32]) { unsafe {
+    fn set_night(&mut self, k: u32) { if k == self.night { return } self.night = k; let m = night::mix(k); let was = self.mix; self.mix = if self.drm.as_ref().map_or(false, |d| d.night(m)) || k == 0 { None } else { Some(m) }; if self.mix != was { for p in &mut self.shadow { *p = !*p } } }
+    fn put(&self, x: i32, y: i32, px: &[u32]) { if let Some(m) = self.mix { let v: Vec<u32> = px.iter().map(|p| night::tint(*p, m)).collect(); self.send(x, y, &v) } else { self.send(x, y, px) } }
+    fn send(&self, x: i32, y: i32, px: &[u32]) { unsafe {
         let d = self.mem.add(y as usize * self.stride + x as usize * self.bpp); let (ro, rl, go, gl, bo, bl) = self.rgb;
         if self.bpp == 4 && ro == 16 { std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, d, px.len() * 4) }
         else { for (i, p) in px.iter().enumerate() { let v = (p >> 16 & 255) >> (8 - rl.min(8)) << ro | (p >> 8 & 255) >> (8 - gl.min(8)) << go | (p & 255) >> (8 - bl.min(8)) << bo; std::ptr::copy_nonoverlapping(v.to_le_bytes().as_ptr(), d.add(i * self.bpp), self.bpp) } }
@@ -74,6 +76,7 @@ fn run() -> i32 {
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
     let (mut redraw, mut tick, mut blink, mut typed, mut moved) = (true, Instant::now(), Instant::now(), None::<Instant>, None::<Duration>);
     loop {
+        let n = night::want(); if n != scr.night { scr.set_night(n); redraw = true }
         if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
         if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if !d.locked_safe() && ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         // The full browser closed while Wisp was showing.
@@ -86,8 +89,8 @@ fn run() -> i32 {
             if open.is_some() { if let Some(w) = url.strip_prefix("app:").and_then(packs::site) { full::tell(&format!("web {w}")); } else if let Some(a) = url.strip_prefix("app:") { if full::script(&["app", a]) != 0 { d.say("That couldn't be opened beside the full browser. Close the browser and try again.".into()); redraw = true; continue } full::tell(&format!("app {a}")); } else if url == "browser" { full::tell("browser"); } else if !url.is_empty() { full::tell(&format!("open {}", full::clean(&url))); } }
             full::note(&url); drop(scr); drop(inp); let back = open.is_some(); screen_no(2); if back { input::nudge() } power::hold(true);
             if !back { let (tx, rx) = std::sync::mpsc::channel(); std::thread::spawn(move || { let m = full::session(&url); let _ = tx.send(m); wake() }); open = Some(rx) }
-            let mut flip = full::Flip::default(); let mut watch = safe::Watch::new(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
-                if Instant::now() >= due { full::status(&mut seen); due = Instant::now() + Duration::from_secs(1) }
+            let mut flip = full::Flip::default(); let mut watch = safe::Watch::new(); let mut tell = night::Tell::new(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
+                if Instant::now() >= due { full::status(&mut seen); tell.tick(); due = Instant::now() + Duration::from_secs(1) }
                 match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
                 if safe::has_password() && (watch.locked() || watch.left()) && screen_no(1) { go = "lock".into(); break None }
                 if let Some(w) = flip.pressed() { if screen_no(1) { go = w; break None } }

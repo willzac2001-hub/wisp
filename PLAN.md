@@ -65,6 +65,20 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - To open it in another Linux: cryptsetup open safe.img wisp, mount /dev/mapper/wisp
 - Next: Sync between the stick and the SSD, sleep when the lid closes, Wi-Fi scanner, Bluetooth
 
+## 0.13.0
+- [x] Rescue a PC (rescue.rs): drives, health (own NVMe and SATA SMART code), open read-only in Files, BitLocker with a recovery key, junk, repair (ntfsfix, e2fsck, fsck.fat), Windows start-up entry, memory test, erase and install
+- Safety: nothing is looked at until asked; every partition found is set read-only with BLKROSET; only the one being changed is made writable. "Never touch this PC" is kept in settings (hands_off), also stops the own-drive install, and survives Reset all settings
+- A PC whose whole drive is Wisp's: labels WISPDISK and WISPDATA, /boot/grub/here.cfg names its own partition, kernel option wisp.own=UUID, /run/own. host::inside() is true for both kinds, host::folder() only for the folder in another Linux
+- [x] Night light (night.rs): graphics chip's gamma table, or per pixel without one; wlsunset in the browser pack (REV 7)
+- [x] Files copies folders in the background and skips what can't be read
+- [ ] Check on the Acer: night light in Chromium
+- No Sync for now (Will's choice). No built-in media player either: Chromium does it
+
+## Next, agreed order
+1. 0.14 Network app: live connections and who runs the other end, the route to a site, safety check (router impostor, changed lookups, odd certificates, weak Wi-Fi, anything unencrypted), signal meter, band choice, crowded channels, what's the slow part. No transmit power tricks
+2. Easy installer for Windows
+3. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive
+
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
 - Permanent use and older PCs: install to the PC's own drive, sleep on lid close, automatic weekly Chromium builds, PDFs, printing, Bluetooth, second screen
