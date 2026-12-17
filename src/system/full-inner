@@ -8,6 +8,8 @@ for t in tmp run var/tmp var/lib var/cache var/log; do mount -t tmpfs -o mode=75
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $F/dev/shm 2>/dev/null || { mkdir -p $F/dev/shm; mount -t tmpfs -o mode=1777 tmpfs $F/dev/shm; }
 [ -n "$APP" ] && { n=$(basename "$APP" .sfs); mkdir -p $F/run/app/$n; mount -t squashfs -o loop,ro,nosuid,nodev "$APP" $F/run/app/$n; }
 mkdir -p $F/run/host; mount --bind /etc $F/run/host; ln -s host/resolv.conf $F/run/resolv.conf; echo '127.0.0.1 localhost wisp' > $F/run/hosts; ln -s "../usr/share/zoneinfo/${TZ:-Europe/London}" $F/run/localtime
+# A place for apps to keep video while it plays, only when Wisp is on this PC's own drive.
+[ -e /run/disk ] && mkdir -p /disk/data/cache && chown 1000:1000 /disk/data/cache && mkdir -p $F/run/cache && mount --bind /disk/data/cache $F/run/cache
 mkdir -p $D/home/Documents; [ "$D" = /ram ] || chown -R 1000:1000 $D/home; chown 1000:1000 $D/home; chmod 700 $D/home; mount --bind $D/home $F/home/wisp
 [ -d "$DOCS" ] && mount --bind "$DOCS" $F/home/wisp/Documents
 cd $F && mount --move . / && exec chroot . /usr/lib/wisp/start

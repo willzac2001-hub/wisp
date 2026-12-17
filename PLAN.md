@@ -52,8 +52,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [x] No more "stick" when running from a PC's own drive: the drive's own name, and free space in Files
 - Idea: Jellyfin as a web app (it needs the address of Will's own server), for a home media server with a Blu-ray drive later
 
+## 0.11.0
+- [x] Stremio with its streaming server. The app holds Node.js and FFmpeg; server.js is closed source, so each PC fetches it from dl.strem.io, at a fixed version and checksum. To update: VERSION and SUM in src/apps/stremio/server.js, and src/apps/stremio/about
+- It only listens on this PC, and Landlock keeps it out of Documents and Chromium's logins. Video is cached on the drive (2 GB) when Wisp is on a PC's own drive with over 20 GB free, otherwise about 50 MB of memory and never the stick
+- [ ] Check on the Acer: converting video with the graphics chip (vaapi-renderD128 in the log), smooth 1080p
+
 ## Suggested order after that, order not agreed yet (Will, 16 December, evening)
-- Stremio: web.stremio.com in Chromium now; later an optional app that adds its streaming server (Stremio Service, GPL-2.0)
 - Steam with Proton: possible, but large. Needs 32-bit and 64-bit libraries, Vulkan drivers, D-Bus and PulseAudio or PipeWire, and fast storage for games. After installing to a PC's own drive. Until then, Moonlight plays the gaming PC's Steam library
 - Permanent use and older PCs: install to the PC's own drive, sleep on lid close, automatic weekly Chromium builds, PDFs, printing, Bluetooth, second screen
 - Security tools: Wi-Fi scanner, what's on my network, connection check, lock screen, encrypted folder, password generator. Nmap and similar as apps later. For networks Will owns or may test; nothing for breaking into Wi-Fi

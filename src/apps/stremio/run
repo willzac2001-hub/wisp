@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts Stremio's streaming server, then opens Stremio in a window of its own. The server stops when the window closes.
+A=$(dirname "$0"); D=$HOME/.stremio-server; U=https://web.stremio.com/; T=/tmp/stremio; mkdir -p $D $T
+# It's closed source, so it can only reach its own folders: not your documents, and not Chromium's logins.
+R=read-file,read-dir; W=$R,write-file,truncate,make-dir,make-reg,make-sock,make-fifo,remove-file,remove-dir,refer; L="--landlock-access fs"
+may() { r=$1; shift; for p in "$@"; do [ -e $p ] && L="$L --landlock-rule path-beneath:$r:$p"; done; }
+may execute,$R /usr /etc $A; may $R /proc /sys; may read-file /run/hosts /run/host/resolv.conf /run/localtime; may $R,write-file /dev; may $W $D $T /run/cache
+if setpriv $L true; then L="setpriv $L"; else echo "It can't be fenced in on this PC"; L=; fi
+LD_LIBRARY_PATH=$A/lib TMPDIR=$T APP_PATH=$D FFMPEG_BIN=$A/ffmpeg FFPROBE_BIN=$A/ffprobe CASTING_DISABLED=1 NO_HTTPS_SERVER=1 $L $A/node $A/server.js >&2 & s=$!
+i=0; while [ $i -lt 160 ] && kill -0 $s 2>/dev/null; do grep -q ':2CCE ' /proc/net/tcp && break; i=$((i + 1)); sleep .25; done   # 2CCE is port 11470
+wisp-web $U &
+open() { swaymsg -t get_tree | grep -q '"app_id": "chrome-web.stremio.com'; }
+i=0; while [ $i -lt 240 ] && ! open; do i=$((i + 1)); sleep .5; done
+while open || { sleep 1; open; }; do sleep 1; done
+kill $s 2>/dev/null; exit 0

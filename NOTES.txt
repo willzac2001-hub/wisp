@@ -1,1 +1,1 @@
-Fixes Wisp feeling slow after the full browser has been open: it now draws straight through the graphics driver. Messages no longer say "stick" when Wisp is on this PC's own drive, and the drive goes by its own name, such as "Kingston SSD". Files shows how much room is left.
+Stremio is now the full version, with its streaming server, so torrents play too. Get it from Apps: press Update if you already have Stremio, or Install. The first time it opens, press Allow when it asks about other apps on this device.

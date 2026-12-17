@@ -73,7 +73,7 @@ pub fn remove(all: bool) -> String { if STATE.lock().unwrap().busy { return "It'
 pub fn clean(u: &str) -> String { u.chars().filter(|c| !c.is_whitespace() && !c.is_control() && !"\"'`$\\*?[]".contains(*c)).collect() }
 /// The child process that shows it. Wisp must have let go of the screen and keyboard.
 pub fn open(url: &str) -> std::io::Result<std::process::Child> {
-    let app = url.strip_prefix("app:").and_then(crate::packs::known).map_or(String::new(), |a| a.web.map_or(a.id.into(), |w| format!("web:{w}")));
+    let app = url.strip_prefix("app:").and_then(crate::packs::known).map_or(String::new(), |a| crate::packs::site(a.id).map_or(a.id.into(), |w| format!("web:{w}")));
     let z = crate::clock::ZONES.get(settings::num("zone").unwrap_or(0) as usize).map_or("Europe/London", |z| z.2); let url: String = if url.starts_with("http://") || url.starts_with("https://") { clean(url) } else { String::new() };
     std::process::Command::new("/bin/full").arg("run").env("WISP_APP", app).env("WISP_FLAGS", url).env("WISP_RAM", if crate::ram::ready() { "1" } else { "" }).env("TZ", z).env("WISP_LAYOUT", if settings::num("keyboard").unwrap_or(0) == 1 { "us" } else { "gb" }).env("WISP_NATURAL", if settings::num("pad_natural").unwrap_or(1) == 1 { "enabled" } else { "disabled" }).env("WISP_BAR", if settings::num("full_bar").unwrap_or(1) == 0 { "invisible" } else { "dock" }).env("WISP_BAR_BG", format!("{:06x}", crate::theme::bar() & 0xffffff)).env("WISP_BAR_FG", format!("{:06x}", crate::theme::bar_txt() & 0xffffff)).env("WISP_BAR_HI", format!("{:06x}", crate::theme::bar_hi() & 0xffffff)).spawn()
 }

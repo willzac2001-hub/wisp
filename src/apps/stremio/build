@@ -1,0 +1,12 @@
+# What Stremio's streaming server runs on: Node.js, as nodejs.org makes it, and FFmpeg (GPL) for turning video into something Chromium can play.
+# The server itself is closed source, so it isn't in here. server.js fetches it from Stremio, at a fixed version, when first opened.
+W=$R/work; mkdir -p $W/stremio
+if [ ! -f $W/stremio/ready ]; then
+  in_shop sh -ec 'cd /work/stremio; apt-get source -q ffmpeg >/dev/null; cd ffmpeg-*/; ./configure --prefix=/opt/st --enable-gpl --enable-version3 --disable-autodetect --disable-doc --disable-ffplay --disable-debug --disable-avdevice --disable-vulkan --enable-static --disable-shared \
+    --enable-libx264 --enable-libdrm --enable-vaapi --enable-libdav1d --enable-zlib --enable-openssl >/dev/null; make -j$(nproc) >/dev/null 2>&1; make install >/dev/null' >&2; touch $W/stremio/ready
+fi
+N=node-v22.24.0-linux-x64; NSUM=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+[ -f dl/apps/$N.tar.xz ] || curl -fsSL -o dl/apps/$N.tar.xz https://nodejs.org/dist/v22.24.0/$N.tar.xz; echo "$NSUM  dl/apps/$N.tar.xz" | sha256sum -c - >&2; tar -xJf dl/apps/$N.tar.xz -C $W/stremio $N/bin/node $N/LICENSE
+LIBS=/usr/lib
+install -s $R/opt/st/bin/ffmpeg $R/opt/st/bin/ffprobe $W/stremio/$N/bin/node $T/; cp $S/server.js $T/; gather /opt/st/bin/ffmpeg /work/stremio/$N/bin/node
+mkdir -p $T/doc; cp $W/stremio/$N/LICENSE $T/doc/node.txt; cp $R/usr/share/doc/libx264-164/copyright $T/doc/x264.txt; cp $W/stremio/ffmpeg-*/LICENSE.md $T/doc/ffmpeg.txt
