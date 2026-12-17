@@ -3,7 +3,8 @@
 # Result: 0 closed normally, 3 no graphics driver for this PC, 4 made for another version of Wisp, 5 not installed.
 exec >>/tmp/full.log 2>&1; [ "$1" = run ] && echo "== $(date) $*"
 DATA=/data; export LD_LIBRARY_PATH=/drv/tools
-tidy() { [ -n "$SAFE" ] || rm -f $DATA/safe.new; return 0; }   # encrypting was cut short
+tidy() { # encrypting, or deleting the encrypted files, was cut short; or the note that says they exist was lost
+  [ -n "$SAFE" ] || { rm -f $DATA/safe.new; [ -e $DATA/safe.img ] && [ ! -e /usb/wisp/safe ] && echo ok > /usb/wisp/safe; }; return 0; }
 space() { [ -z "$SAFE" ] && [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ] && [ ! -e /run/safe.later ] && return 1   # locked
   [ -e /run/disk ] && { mountpoint -q $DATA || { mkdir -p $DATA; mount --bind /disk/data $DATA && tidy; }; return; }
   # attach Wisp's extra space on the stick, checking it first in case the stick was pulled out

@@ -35,7 +35,7 @@ fn right(pw: &str) -> bool { let t = KNOWN.lock().unwrap().clone(); t.map_or(fal
 fn keep(pw: &str) -> Result<(), String> { let t = line(pw)?; files::write_safe(&lock_file(), t.as_bytes())?; *KNOWN.lock().unwrap() = Some(t); Ok(()) }
 
 // ------------------------------------------------------------ moving files in and out
-fn junk(p: &Path) -> bool { let n = p.file_name().unwrap_or_default().to_string_lossy().to_string(); n.starts_with("~saving-") || n.starts_with("~arriving-") || n.ends_with(".~new") || n == "speed-test.tmp" || n == "System Volume Information" || p.starts_with(".cache") }
+fn junk(p: &Path) -> bool { let n = p.file_name().unwrap_or_default().to_string_lossy().to_string(); n.starts_with("~saving-") || n.starts_with(DOOMED) || n.starts_with("~arriving-") || n.ends_with(".~new") || n == "speed-test.tmp" || n == "System Volume Information" || p.starts_with(".cache") }
 fn io(e: std::io::Error) -> String { match e.raw_os_error() { Some(libc::ENOSPC) => "there isn't enough room".into(), Some(libc::EIO) => "the drive stopped answering".into(), _ => e.to_string() } }
 /// Copy a file, with its date, so that it's either all there or not there at all.
 fn bring(a: &Path, b: &Path, on: &mut dyn FnMut(u64)) -> Result<clone::Hash, String> {
@@ -43,8 +43,14 @@ fn bring(a: &Path, b: &Path, on: &mut dyn FnMut(u64)) -> Result<clone::Hash, Str
     let f = std::fs::OpenOptions::new().write(true).open(&t).map_err(io)?; if let Ok(m) = a.metadata().and_then(|m| m.modified()) { let _ = f.set_modified(m); } f.sync_all().map_err(io)?; drop(f); std::fs::rename(&t, b).map_err(io)?; Ok(h)
 }
 fn same(a: &Path, b: &Path) -> bool { let (Ok(x), Ok(y)) = (a.metadata(), b.metadata()) else { return false }; y.is_file() && x.len() == y.len() && matches!((clone::sum(a, &mut |_| {}), clone::sum(b, &mut |_| {})), (Ok(x), Ok(y)) if x.as_ref() == y.as_ref()) }
-/// Write over files before deleting them, so that ordinary undelete tools find nothing.
-fn wipe(v: &[PathBuf]) { let z = vec![0u8; 1 << 20]; for p in v { if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(p) { let mut n = f.metadata().map_or(0, |m| m.len()); let _ = f.rewind(); while n > 0 { let k = n.min(z.len() as u64) as usize; if f.write_all(&z[..k]).is_err() { break } n -= k as u64 } } } unsafe { libc::sync() } for p in v { let _ = std::fs::remove_file(p); } }
+/// Write over files before deleting them, so that ordinary undelete tools find nothing. Each one is renamed first, and
+/// that's saved to the drive before anything is blanked: if the power goes halfway, a blanked file can't pass for a real one.
+fn wipe(v: &[PathBuf]) {
+    let mut n = 0; let v: Vec<PathBuf> = v.iter().filter_map(|p| { if doomed(p) { return Some(p.clone()) } let to = loop { n += 1; let t = p.with_file_name(format!("{DOOMED}{n}.tmp")); if !t.exists() { break t } }; std::fs::rename(p, &to).ok().map(|_| to) }).collect(); unsafe { libc::sync() }
+    let z = vec![0u8; 1 << 20]; for p in &v { if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(p) { let mut n = f.metadata().map_or(0, |m| m.len()); let _ = f.rewind(); while n > 0 { let k = n.min(z.len() as u64) as usize; if f.write_all(&z[..k]).is_err() { break } n -= k as u64 } } } unsafe { libc::sync() } for p in &v { let _ = std::fs::remove_file(p); }
+}
+const DOOMED: &str = "~wiping-";
+fn doomed(p: &Path) -> bool { p.file_name().map_or(false, |n| n.to_string_lossy().starts_with(DOOMED)) }
 /// Take everything in `from` into `to`, then clear `from`. Nothing is deleted until it's been compared with its copy.
 /// `first`: these are the originals, so they win over an earlier copy. Otherwise they're new arrivals, and both are kept.
 fn settle(from: &Path, to: &Path, first: bool, say: &mut dyn FnMut(u64)) -> Result<usize, String> {
@@ -181,6 +187,7 @@ mod tests { use super::*;
     #[test] fn safe_password_check() { let t = line("correct horse é").unwrap(); assert!(matches(&t, "correct horse é")); assert!(!matches(&t, "correct horse e")); assert!(!matches(&t, "")); assert!(!matches("wisp-lock 1 600000", "")); assert!(!matches("", "")); assert_ne!(t, line("correct horse é").unwrap()) }
     #[test] fn safe_first_start_takes_the_originals() { let d = place("a"); let (o, i) = (d.join("o"), d.join("i")); put(&o, "a.txt", "newer"); put(&o, "sub/b.txt", "same"); put(&o, "~saving-3.tmp", "junk"); put(&i, "a.txt", "older"); put(&i, "sub/b.txt", "same"); settle(&o, &i, true, &mut |_| {}).unwrap(); assert_eq!((get(&i, "a.txt"), get(&i, "sub/b.txt"), get(&i, "~saving-3.tmp")), (Some("newer".into()), Some("same".into()), None)); assert!(clone::walk(&o, &|_| false).is_empty()) }
     #[test] fn safe_new_arrivals_keep_both() { let d = place("b"); let (o, i) = (d.join("o"), d.join("i")); put(&o, "a.txt", "from the stick"); put(&o, "c.txt", "c"); put(&i, "a.txt", "mine"); assert_eq!(settle(&o, &i, false, &mut |_| {}), Ok(2)); assert_eq!((get(&i, "a.txt"), get(&i, "a 2.txt"), get(&i, "c.txt")), (Some("mine".into()), Some("from the stick".into()), Some("c".into()))); assert!(clone::walk(&o, &|_| false).is_empty()) }
+    #[test] fn safe_blanked_files_never_win() { let d = place("e"); let (o, i) = (d.join("o"), d.join("i")); put(&o, "~wiping-1.tmp", "\0\0\0\0"); put(&o, "b.txt", "b"); put(&i, "a.txt", "good"); for first in [true, false] { settle(&o, &i, first, &mut |_| {}).unwrap(); assert_eq!(clone::walk(&i, &|_| false).len(), 2); assert_eq!((get(&i, "a.txt"), get(&i, "b.txt")), (Some("good".into()), Some("b".into()))) } assert!(clone::walk(&o, &|_| false).is_empty()) }
     #[test] fn safe_nothing_lost_when_it_cant_copy() { let d = place("c"); let (o, i) = (d.join("o"), d.join("i")); put(&o, "x/a.txt", "precious"); put(&i, "x", "a file in the way"); assert!(settle(&o, &i, true, &mut |_| {}).is_err()); assert_eq!(get(&o, "x/a.txt"), Some("precious".into())) }
     #[test] fn safe_copies_keep_dates() { let d = place("d"); let (o, i) = (d.join("o"), d.join("i")); put(&o, "a/b.txt", "hello"); let t = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000); std::fs::File::options().write(true).open(o.join("a/b.txt")).unwrap().set_modified(t).unwrap(); copy_all(&[(o.clone(), i.clone())], &|_, _| {}).unwrap(); assert_eq!(get(&i, "a/b.txt"), Some("hello".into())); assert_eq!(i.join("a/b.txt").metadata().unwrap().modified().unwrap(), t); assert!(same(&o.join("a/b.txt"), &i.join("a/b.txt"))) }
     #[test] fn safe_size() { assert_eq!(capacity(300 << 30, true), 64 << 30); assert_eq!(capacity(10 << 30, true), 5 << 30); assert_eq!(capacity(1 << 30, false), (1 << 30) - (600 << 20)); assert_eq!(capacity(1 << 20, false), 0) }

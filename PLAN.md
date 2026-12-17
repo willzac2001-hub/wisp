@@ -60,7 +60,7 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 ## 0.12.0
 - [x] Lock screen: Super+L, by itself after 10 minutes (not while sound plays), from Chromium too. VT switching is blocked while locked
 - [x] Encrypted safe: /data/safe.img, LUKS2, opened by src/system/safe, files moved by safe.rs. Bound over Documents, Apps, system and /data/home. /usb/wisp/safe says it's there: "new" until first opened, "part" while the originals are being deleted, then "ok", or "off" to move everything out at the next start
-- Originals are deleted only after a restart has opened the safe. Tested by cutting the power at 7 moments. Files put in Documents on another PC are taken in at the next unlock
+- Originals are deleted only after a restart has opened the safe. Tested by cutting the power at 22 moments, 6 of them while files were being wiped (wipe() renames first, so a blanked file can never be taken for an original). Files put in Documents on another PC are taken in at the next unlock
 - Copying Wisp to another stick or PC leaves the encrypted files behind on purpose
 - To open it in another Linux: cryptsetup open safe.img wisp, mount /dev/mapper/wisp
 - Next: Sync between the stick and the SSD, sleep when the lid closes, Wi-Fi scanner, Bluetooth

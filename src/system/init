@@ -43,6 +43,7 @@ if ! mountpoint -q /usb; then
   say 60 "!Wisp can't find its USB stick, so documents can't be saved.|Try another USB port and restart. Carrying on in 10 seconds."; echo "Can't find the USB stick."; sleep 10
   mount -t tmpfs tmp /usb
 fi
+[ "$(cat /usb/wisp/safe 2>/dev/null)" = gone ] && rm -f /usb/wisp/safe
 mkdir -p /usb/Documents /usb/system; echo "${d#/dev/}" > /run/stick
 say 85 "Opening your desktop"
 

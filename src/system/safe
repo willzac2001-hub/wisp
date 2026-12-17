@@ -32,5 +32,5 @@ case $1 in
   gone) rm -f /run/safe.open; umount -l /run/outer; off; umount -l $D; shut;;
   check) cryptsetup open --test-passphrase --type luks2 --key-file - $I 3>&-;;
   change) K=/run/safe.key; (umask 077; cat > $K); head -n1 $K | tr -d '\n' > $K.1; tail -n1 $K | tr -d '\n' > $K.2; cryptsetup luksChangeKey -q --pbkdf argon2id --pbkdf-memory 262144 --iter-time 2500 --key-file $K.1 $I $K.2 3>&-; r=$?; rm -f $K $K.1 $K.2; sync; exit $r;;
-  drop) if [ -e /run/safe.open ] || mountpoint -q /safe; then /bin/safe close; fi; SAFE=1 /bin/full space; rm -f $FLAG; sync; rm -f $I $N; sync;;
+  drop) if [ -e /run/safe.open ] || mountpoint -q /safe; then /bin/safe close; fi; SAFE=1 /bin/full space; echo gone > $FLAG; sync; mv -f $I $N; sync; rm -f $FLAG; sync; rm -f $N; sync;;
 esac
