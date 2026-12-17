@@ -91,6 +91,14 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - Tested: Tkinter, Matplotlib, OpenCV, PyQt6, Pygame (60 fps), CustomTkinter; offline; encrypted files; clean power-off. [ ] Check on the laptops: a USB webcam, a serial adapter
 - [x] Publishing only rebuilds Moonlight, Stremio and Python when they change (src/apps/stamp), and keeps Wisp's compiled parts between builds
 
+## 0.16.0: sleep, speed, windows (Will, 17 December)
+- [x] Sleep on lid close, from the power menu, the power button or when idle on battery (nap.rs). The graphics driver is loaded first, because without one the picture can't come back from deep sleep. If a PC never wakes, the next start notices (nap_try) and the lid only turns the screen off there
+- [x] `full gpu` loads just the graphics driver from the browser pack; `full gputest` runs src/gpu/gputest.c with the pack's Mesa
+- [x] Speed test holds full speed, has a 3D test (not part of the score), and acpi-cpufreq is included
+- [x] Windows: title bars, dragging, resizing, side by side, quarters, minimise (frames.rs); wobble on 4 by 4 springs (wobble.rs). Only the front window is redrawn, the rest is kept as a picture
+- [ ] Not yet tried on real laptops: waking up with the AMD and Intel drivers, the 3D test's numbers
+- virtio-gpu in QEMU loses its picture after deep sleep. Test with VGA=std instead
+
 ## Next, agreed order
 1. Easy installer for Windows
 2. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive

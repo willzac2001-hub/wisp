@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod ui; mod web; mod writer;
+mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod nap; mod wobble; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -33,18 +33,21 @@ impl Screen {
             let a = n.iter().zip(o).position(|(a, b)| a != b).unwrap(); let b = w - n.iter().rev().zip(o.iter().rev()).position(|(a, b)| a != b).unwrap(); self.put(a as i32, y as i32, &n[a..b]); self.shadow[y * w + a..y * w + b].copy_from_slice(&n[a..b]) } }
         self.cur = dirty_cur; if let Some(d) = &self.drm { d.changed() }
     }
+    /// Draw everything again next time, because something else may have been on the screen.
+    fn again(&mut self) { for p in &mut self.shadow { *p = !*p } }
     /// Clean up where the pointer was, leaving alone what the new one covers. Done after drawing it, so it never blinks out.
     fn tidy(&self, old: Option<Rect>, v: Rect) { let Some(r) = old.map(|r| r.inter(Rect::new(0, 0, self.w, self.h))) else { return }; let part = |x0: i32, x1: i32, yy: i32| if x1 > x0 { let o = (yy * self.w + x0) as usize; self.put(x0, yy, &self.shadow[o..o + (x1 - x0) as usize]) }; for yy in r.y..r.y + r.h { if v.h > 0 && yy >= v.y && yy < v.y + v.h { part(r.x, (r.x + r.w).min(v.x), yy); part(r.x.max(v.x + v.w), r.x + r.w, yy) } else { part(r.x, r.x + r.w, yy) } } }
     fn pointer(&mut self, x: i32, y: i32, k: Cursor) {
         let full = Rect::new(0, 0, self.w, self.h);
         let old = self.cur.take();
-        let (sz, hx, hy) = (s(22), if k == Cursor::Arrow { s(1) } else { s(8) }, if k == Cursor::Text { s(9) } else { s(1) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { self.tidy(old, Rect::new(0, 0, 0, 0)); if let Some(d) = &self.drm { d.changed() } return }
+        let (sz, hx, hy) = (s(22), match k { Cursor::Arrow => s(1), Cursor::Text | Cursor::Hand => s(8), _ => s(11) }, match k { Cursor::Text => s(9), Cursor::Arrow | Cursor::Hand => s(1), _ => s(11) }); let r = Rect::new(x - hx, y - hy, sz, sz); let v = r.inter(full); if v.empty() { self.tidy(old, Rect::new(0, 0, 0, 0)); if let Some(d) = &self.drm { d.changed() } return }
         // paint the pointer on a small copy of what's beneath
         let mut t = Canvas::new(sz, sz); for yy in v.y..v.y + v.h { for xx in v.x..v.x + v.w { t.px[((yy - r.y) * sz + xx - r.x) as usize] = self.shadow[(yy * self.w + xx) as usize] } }
         let z = sz as f32 / 22.0; let mut l = |a: f32, b: f32, c: f32, d: f32, th: f32, col: u32| t.line(a * z, b * z, c * z, d * z, th * z, col);
         match k {
             Cursor::Text => for (th, c) in [(3.6, 0xffffffff), (1.5, 0xff101010)] { l(8., 2., 8., 17., th, c); l(5., 2., 11., 2., th, c); l(5., 17., 11., 17., th, c) },
             Cursor::Arrow => { for i in 0..12 { let q = i as f32; l(1.5, 1.5 + q, 1.5 + q * 0.75, 1.5 + q, 4.0, 0xffffffff) } l(6., 11., 9., 17.5, 5.0, 0xffffffff); for i in 0..24 { let q = i as f32 / 2.0; l(1.7, 2.0 + q, 1.7 + q * 0.68, 2.0 + q, 0.9, 0xff101010) } l(5., 10., 8.6, 17.0, 2.6, 0xff101010) }
+            Cursor::Wide | Cursor::Tall | Cursor::Back | Cursor::Slash => { let (ux, uy) = match k { Cursor::Wide => (1.0f32, 0.0f32), Cursor::Tall => (0.0, 1.0), Cursor::Back => (0.707, 0.707), _ => (0.707, -0.707) }; for (th, c) in [(4.4, 0xffffffff), (1.8, 0xff101010)] { let p = |a: f32, b: f32| (11.0 + ux * a - uy * b, 11.0 + uy * a + ux * b); let mut g = |a: (f32, f32), b: (f32, f32)| l(a.0, a.1, b.0, b.1, th, c); g(p(-8.0, 0.0), p(8.0, 0.0)); for e in [-1.0, 1.0] { g(p(8.0 * e, 0.0), p(4.5 * e, 3.5)); g(p(8.0 * e, 0.0), p(4.5 * e, -3.5)) } } }
             Cursor::Hand => for (th, c) in [(5.0, 0xffffffff), (2.4, 0xff101010)] { l(8., 2.5, 8., 12., th, c); l(8., 9., 15., 10., th, c); l(15., 10., 14., 17., th, c); l(14., 17., 8., 17., th, c); l(8., 17., 4., 11., th, c) },
         }
         for yy in v.y..v.y + v.h { let o = ((yy - r.y) * sz + v.x - r.x) as usize; self.put(v.x, yy, &t.px[o..o + v.w as usize]) } self.cur = Some(v); self.tidy(old, v); if let Some(d) = &self.drm { d.changed() }
@@ -56,6 +59,8 @@ fn quiet_console() { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_
 /// Switch to one of the PC's separate full-screen sessions: 1 is Wisp, 2 is the full browser. False if it wouldn't let go.
 fn screen_no(n: i32) -> bool { if n != 1 { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, 0); libc::close(t); } } } // Linux won't switch away from a screen marked as drawing for itself
     unsafe { let t = libc::open(c"/dev/tty0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t < 0 { return false } libc::ioctl(t, 0x5606 as _, n); let mut ok = false; for _ in 0..60 { let mut v = [0u16; 3]; if libc::ioctl(t, 0x5603 as _, v.as_mut_ptr()) == 0 && v[0] as i32 == n { ok = true; break } std::thread::sleep(Duration::from_millis(50)) } libc::close(t); ok } }
+/// Let Linux use the text console for a moment, which it wants while going to sleep.
+fn text_console(on: bool) { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, if on { 0 } else { 1 }); libc::close(t); } } if !on { quiet_console() } }
 fn auto_scale(h: i32) -> u32 { if h >= 2000 { 200 } else if h >= 1500 { 150 } else if h >= 1300 { 125 } else { 100 } }
 
 fn run() -> i32 {
@@ -72,12 +77,21 @@ fn run() -> i32 {
     SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
     quiet_console(); safe::load();
-    settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen(); net::watch::start(); net::radio::start();
+    settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen(); net::watch::start(); net::radio::start(); nap::start();
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
     let (mut redraw, mut tick, mut blink, mut typed, mut moved) = (true, Instant::now(), Instant::now(), None::<Instant>, None::<Duration>);
+    let (mut frame, mut lit) = (Instant::now(), true);
     loop {
+        // Something wants the graphics driver, which needs the screen to be let go of for a moment.
+        if nap::DRIVER.load(Relaxed) == 1 { if !nap::driver() && d.full.is_none() && open.is_none() { let f = ui(18.0); let t = "Getting the graphics chip ready…"; c.clip = c.full(); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); drop(scr); full::script(&["gpu"]); let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake(); quiet_console(); if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } redraw = true } nap::DRIVER.store(2, Relaxed); }
+        if nap::OPENED.swap(false, Relaxed) && d.lit() { redraw = true }
+        if let Some(w) = nap::take() { match nap::decide(w) { nap::Do::Nothing => {} nap::Do::Dark(m) => { if let Some(m) = m { d.say(m) } if w == nap::Why::Lid { d.darken() } redraw = true }
+            nap::Do::Sleep => { d.lock_now(); if !nap::driver() && full::version().is_some() && !files::away() && open.is_none() && nap::DRIVER.swap(1, Relaxed) != 2 { nap::ask(w); continue } if ram::unsaved() && !files::away() && !d.locked_safe() { let _ = ram::save(); }
+                d.draw(&mut c); scr.show(&c); settings::light_up(false); if !nap::driver() { c.clip = c.full(); c.fill(c.clip, 0xff000000); scr.show(&c); text_console(true) } let r = nap::sleep(w); text_console(false); scr.wake(); scr.again(); settings::light_up(true); lit = true; std::thread::sleep(Duration::from_millis(120)); inp.read(size); d.woke(); match r { Ok(_) => {} Err(e) => { d.say(format!("This PC couldn't go to sleep: {e}.")); if nap::lid() == Some(true) { d.darken() } } } redraw = true; tick = Instant::now() } } }
+        if d.asleep() == lit { lit = !lit; settings::light_up(lit) }
         let n = night::want(); if n != scr.night { scr.set_night(n); redraw = true }
-        if redraw { let t = Instant::now(); d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
+        if redraw && d.moving() && frame.elapsed().as_millis() < 14 { redraw = false } // a moving window is drawn at a steady 60 a second, however often the mouse reports
+        if redraw { let t = Instant::now(); frame = t; d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
         if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if !d.locked_safe() && ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         // The full browser closed while Wisp was showing.
         if let Some(r) = &open { match r.try_recv() { Ok(m) => { open = None; if let Some(m) = m { d.say(m) } redraw = true; continue } Err(std::sync::mpsc::TryRecvError::Disconnected) => open = None, _ => {} } }
@@ -93,17 +107,20 @@ fn run() -> i32 {
                 if Instant::now() >= due { full::status(&mut seen); tell.tick(); due = Instant::now() + Duration::from_secs(1) }
                 match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
                 if safe::has_password() && (watch.locked() || watch.left()) && screen_no(1) { go = "lock".into(); break None }
+                if nap::DRIVER.load(Relaxed) == 1 { nap::DRIVER.store(2, Relaxed) }
+                if let Some(w) = nap::take() { if nap::decide(w) == nap::Do::Sleep { if safe::has_password() { if screen_no(1) { nap::ask(w); break None } } else { if ram::unsaved() && !files::away() { let _ = ram::save(); } if let Err(e) = nap::sleep(w) { d.say(format!("This PC couldn't go to sleep: {e}.")) } } } }
                 if let Some(w) = flip.pressed() { if screen_no(1) { go = w; break None } }
             }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
             if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), "lock" => d.lock_now(), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue
         }
         let mut p: Vec<libc::pollfd> = inp.fds().into_iter().chain([pipe]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-        let wait = (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
+        let moving = d.moving(); let due = frame + Duration::from_millis(15); let wait = if redraw { 0 } else if moving { due.saturating_duration_since(Instant::now()).as_millis() as i32 } else { (tick + Duration::from_millis(1000)).min(blink + Duration::from_millis(550)).saturating_duration_since(Instant::now()).as_millis() as i32 + 1 };
         unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, wait); }
         let before = (d.cx.mouse, d.cx.cursor); let round = Instant::now(); let evs = input::merge(inp.read(size)); if evs.iter().any(|e| matches!(e, Event::Key(_) | Event::Down { .. } | Event::Wheel { .. })) { power::busy() } let t0 = Instant::now(); let key = evs.iter().any(|e| matches!(e, Event::Key(k) if k.ch.is_some())); for e in evs { redraw |= d.event(e, size) } if key { typed = Some(t0) }
         let mut b = [0u8; 256]; if unsafe { libc::read(pipe, b.as_mut_ptr() as _, 256) } > 0 { redraw |= d.event(Event::Tick, size) }
         if tick.elapsed().as_millis() >= 1000 { tick = Instant::now(); inp.tick(); redraw |= d.tick() } if blink.elapsed().as_millis() >= 550 { blink = Instant::now(); redraw |= d.blink() }
+        if d.moving() && frame.elapsed().as_millis() >= 14 { redraw = true }
         if !redraw && before != (d.cx.mouse, d.cx.cursor) { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) }
         if before.0 != d.cx.mouse { moved = inp.late() } let t = round.elapsed(); if t.as_millis() > 15 { perf::page("busy, not looking", t) }
     }
@@ -122,6 +139,12 @@ fn headless(size: &str, script: &str) -> i32 {
             "click" | "dclick" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); if cmd == "dclick" { d.draw(&mut c); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 2, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); } }
             "rclick" => { d.draw(&mut c); d.event(Event::Down { x: n[0], y: n[1], right: true, clicks: 1, shift: false }, sz); d.event(Event::Up { x: n[0], y: n[1] }, sz); }
             "drag" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); d.event(Event::Move { x: n[2], y: n[3], drag: true }, sz); if n.len() > 4 { d.draw(&mut c); continue } d.event(Event::Up { x: n[2], y: n[3] }, sz); }
+            // Let a dragged window go, after moving it there a bit at a time like a hand would.
+            "carry" => { for k in 1..=n[4] { d.event(Event::Move { x: n[0] + (n[2] - n[0]) * k / n[4], y: n[1] + (n[3] - n[1]) * k / n[4], drag: true }, sz); std::thread::sleep(Duration::from_millis(16)); d.draw(&mut c) } }
+            "hold" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); d.event(Event::Down { x: n[0], y: n[1], right: false, clicks: 1, shift: false }, sz); }
+            "let" => { d.event(Event::Up { x: n[0], y: n[1] }, sz); } "settle" => { let t = Instant::now(); let mut k = 0; while d.moving() && t.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(12)); d.draw(&mut c); k += 1 } println!("settled after {} ms, {k} pictures", t.elapsed().as_millis()) }
+            "sup" => { d.event(Event::Key(Key { code: 125, ch: None, ctrl: false, shift: false, alt: false }), sz); let (code, ch) = match a { "left" => (key::LEFT, None), "right" => (key::RIGHT, None), "up" => (key::UP, None), "down" => (key::DOWN, None), a => (200, a.chars().next()) }; d.event(Event::Key(Key { code, ch, ctrl: false, shift: false, alt: false }), sz); d.event(Event::KeyUp(125), sz); }
+            "where" => println!("{}", d.places()), "ctl" => { ctl::push(a); d.event(Event::Tick, sz); }
             "move" => { d.draw(&mut c); d.event(Event::Move { x: n[0], y: n[1], drag: false }, sz); }
             "wheel" => { d.draw(&mut c); d.event(Event::Wheel { x: w / 2, y: h / 2, dy: n[0] }, sz); }
             "wait" => { let t = Instant::now(); while (t.elapsed().as_millis() as i32) < n[0] { std::thread::sleep(Duration::from_millis(30)); if d.event(Event::Tick, sz) { d.draw(&mut c) } } }

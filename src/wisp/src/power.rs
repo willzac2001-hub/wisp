@@ -1,7 +1,7 @@
 //! Full speed while someone is typing or a page is loading, and back to saving power a few seconds later.
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Mutex, OnceLock}; use std::time::{Duration, Instant}; use std::path::PathBuf;
 
-static UNTIL: AtomicU64 = AtomicU64::new(0); static HOLD: AtomicBool = AtomicBool::new(false); static ON: AtomicBool = AtomicBool::new(false);
+static UNTIL: AtomicU64 = AtomicU64::new(0); static HOLD: AtomicBool = AtomicBool::new(false); static TEST: AtomicBool = AtomicBool::new(false); static ON: AtomicBool = AtomicBool::new(false);
 static T: OnceLock<(std::thread::Thread, Instant)> = OnceLock::new();
 static BATT: Mutex<Option<(u32, bool)>> = Mutex::new(None);
 pub fn battery() -> Option<(u32, bool)> { *BATT.lock().unwrap() }
@@ -12,7 +12,7 @@ pub fn start() {
     if let Some(n) = crate::settings::num("charge_limit") { std::thread::spawn(move || set_limit(n.clamp(40, 100) as u32)); } if crate::settings::num("cpu_mode").unwrap_or(0) != 0 { set_mode(crate::settings::num("cpu_mode").unwrap_or(0)) }
     let h = std::thread::spawn(|| { let mut was: Vec<(PathBuf, String)> = vec![]; let mut nic = Instant::now(); let mut next = Instant::now(); loop {
         let t0 = match T.get() { Some(t) => t.1, None => { std::thread::park_timeout(Duration::from_millis(50)); continue } };
-        let want = HOLD.load(Relaxed) || (t0.elapsed().as_millis() as u64) < UNTIL.load(Relaxed);
+        let want = HOLD.load(Relaxed) || TEST.load(Relaxed) || (t0.elapsed().as_millis() as u64) < UNTIL.load(Relaxed);
         if RESET.swap(false, Relaxed) { was.clear(); if ON.swap(false, Relaxed) { continue } } if want != ON.load(Relaxed) { ON.store(want, Relaxed); if want { was = fast() } else { for (p, v) in was.drain(..) { let _ = std::fs::write(p, v); } } wifi_saving(!want && crate::settings::num("cpu_mode") == Some(2) && battery().map_or(false, |b| !b.1)) }
         let seen = (t0.elapsed().as_millis() as u64) < WATCH.load(Relaxed); if seen { let i = gather(); let mut o = INFO.lock().unwrap(); if o.as_ref() != Some(&i) { *o = Some(i); crate::ui::wake() } }
         if nic <= Instant::now() { nic = Instant::now() + Duration::from_secs(20); if !(crate::settings::num("cpu_mode") == Some(2) && battery().map_or(false, |b| !b.1)) { wifi_saving(false) } }
@@ -25,6 +25,8 @@ pub fn busy() { if let Some((t, t0)) = T.get() { UNTIL.store(t0.elapsed().as_mil
 /// Stay fast until told otherwise (while the full browser is open).
 pub fn hold(on: bool) { HOLD.store(on, Relaxed); if let Some((t, _)) = T.get() { t.unpark() } }
 
+/// Full speed for as long as the speed test runs, however long each part takes.
+pub fn test(on: bool) { TEST.store(on, Relaxed); if let Some((t, _)) = T.get() { t.unpark() } if on { for _ in 0..20 { if ON.load(Relaxed) || T.get().is_none() { break } std::thread::sleep(Duration::from_millis(25)) } std::thread::sleep(Duration::from_millis(300)) } }
 /// Ask every processor core for its best, unless "Save battery" was chosen. Returns what to put back.
 fn fast() -> Vec<(PathBuf, String)> {
     let mut old = vec![]; if crate::settings::num("cpu_mode").unwrap_or(0) != 0 { return old }

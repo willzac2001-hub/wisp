@@ -12,7 +12,20 @@ space() { [ -z "$SAFE" ] && [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ] && 
   l=$(blkid | grep 'LABEL="WISPDATA"'); d=$(echo "$l" | grep "^$u" | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
   mkdir -p $DATA; modprobe ext4; m=$(/drv/tools/e2fsck -p "$d"); [ $? -lt 4 ] || /drv/tools/e2fsck -y "$d"; case $m in *": clean,"*) ;; *) echo "$m";; esac; mount -t ext4 -o noatime,nosuid,nodev,commit=5 "$d" $DATA && tidy
 }
+# `gpu` loads only the graphics driver, from the same pack. `gputest` runs the graphics test with it.
+inside() { # run $2 with the pack's programs, in a private view of the disks; $1 is the pack's place
+  unshare -m /bin/sh -c 'F=$1; mount --make-rprivate / 2>/dev/null; mount -t proc proc $F/proc; mount --rbind /sys $F/sys; mount --rbind /dev $F/dev; mount -t tmpfs -o mode=755 tmpfs $F/run; mount -t tmpfs -o mode=1777 tmpfs $F/tmp; cp /drv/tools/gputest $F/run/ 2>/dev/null; shift; exec chroot $F "$@"' sh "$@"; }
+card() { for d in /sys/bus/pci/devices/*; do case $(cat $d/class) in 0x03*) [ -e $d/driver ] || cat $d/modalias; cat $d/virtio*/modalias 2>/dev/null;; esac; done; }   # (virtual PCs have a layer in between)
 case $1 in
+  gpu|gputest)
+    own=; if [ ! -d /full/usr ]; then space && own=1; P=; for a in /ram $DATA /usb/wisp; do [ -f $a/full.sfs ] && { P=$a/full.sfs; break; }; done; [ -n "$P" ] || { [ -n "$own" ] && "$0" leave; echo "no the full browser isn't installed" > /run/gputest; exit 5; }
+      mkdir -p /full; modprobe loop; mount -t squashfs -o loop,ro $P /full || exit 5; [ -d /full/usr/lib/modules/$(uname -r) ] || { umount /full; [ -n "$own" ] && "$0" leave; echo "no the full browser needs its update first" > /run/gputest; exit 4; }; mine=1; fi
+    if [ "$1" = gpu ]; then
+      old=$(cat /sys/module/firmware_class/parameters/path); oldm=$(cat /proc/sys/kernel/modprobe); echo /bin/full-modprobe > /proc/sys/kernel/modprobe; printf /full/usr/lib/firmware > /sys/module/firmware_class/parameters/path; unset LD_LIBRARY_PATH
+      for m in $(card); do inside /full /usr/sbin/modprobe -b "$m"; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep .2; done; sleep 1
+      echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; r=0
+    else unset LD_LIBRARY_PATH; inside /full /usr/bin/env LANG=C.UTF-8 timeout 40 /run/gputest 4 > /run/gputest; r=$?; fi
+    [ -n "$mine" ] && umount -l /full; [ -n "$own" ] && "$0" leave; exit $r;;
   app) # give the open screen another app to run
     p=$(pidof sway); p=${p%% *}; [ -n "$p" ] || exit 1; mountpoint -q /proc/$p/root/run/app/$2 && exit 0; for a in /ram $DATA /usb/wisp; do [ -f "$a/apps/$2.sfs" ] && break; done
     l=$(losetup -f); losetup -r $l "$a/apps/$2.sfs" || exit 1; unset LD_LIBRARY_PATH; q=/proc/$p/root/run; mkdir -p $q/app/$2; cp /bin/busybox $q/wisp/busybox; nsenter -t $p -m -r /run/wisp/busybox mount -t squashfs -o ro,nosuid,nodev $l /run/app/$2; r=$?; rm -f $q/wisp/busybox; losetup -d $l; exit $r;;

@@ -39,7 +39,7 @@ pub fn wake() { let fd = WAKE.load(Relaxed); if fd >= 0 { unsafe { libc::write(f
 pub struct Cx { pub clip: String, pub rich: Option<(String, usize, Rich)>, pub cmds: Vec<Cmd>, pub mouse: (i32, i32), pub cursor: Cursor, pub blink: bool }
 impl Cx { pub fn toast(&mut self, t: impl Into<String>) { self.cmds.push(Cmd::Toast(t.into())) } pub fn over(&self, r: Rect) -> bool { r.has(self.mouse.0, self.mouse.1) } }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Cursor { Arrow, Text, Hand }
+pub enum Cursor { Arrow, Text, Hand, /** resizing: left and right, up and down, and both ways across */ Wide, Tall, Back, Slash }
 
 pub trait App {
     fn title(&self) -> String;

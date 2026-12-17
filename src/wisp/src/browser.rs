@@ -217,11 +217,11 @@ impl Browser {
     fn pic(&mut self, u: &str, w: i32, h: i32) -> Option<Rc<Image>> { if w < 1 || h < 1 || w > 8000 || h > 12000 { return None } let key = (u.to_string(), w, h); if let Some(i) = self.scaled.get(&key) { return Some(i.clone()) } let i = self.images.get(u)?.clone()?; if self.scaled.len() > 300 { self.scaled.clear() } let r = if i.w == w as usize && i.h == h as usize { i } else if u.starts_with("canvas:") { let (w, h) = (w as usize, h as usize); let xs: Vec<usize> = (0..w).map(|x| x * i.w / w).collect(); let mut px = Vec::with_capacity(w * h); for y in 0..h { let r = &i.px[y * i.h / h * i.w..][..i.w]; px.extend(xs.iter().map(|x| r[*x])) } Rc::new(Image { w, h, px, opaque: i.opaque, nat: i.nat }) } else { Rc::new(i.scaled(w as usize, h as usize)) }; self.scaled.insert(key, r.clone()); Some(r) }
     fn draw_page(&mut self, c: &mut Canvas, cx: &mut Cx) {
         let p = self.page(); let k = self.k(); if let Some(v) = &self.view { let w = ((p.w - s(14)) as f32 / k, p.h as f32 / k); if (v.need || (v.laid.0 - w.0).abs() > 0.5 || (v.laid.1 - w.1).abs() > 0.5) && self.ready() { if self.hold() && (v.cost > 12 || v.last.is_none()) { wake_in(80) } else { let first = v.last.is_none(); let t = Instant::now(); self.relayout(); self.worked = Instant::now(); crate::perf::page("laying out", t.elapsed()); if first { crate::perf::page("opening a page", self.went.elapsed()) } } } }
-        let old = c.push_clip(p); let Some(v) = &self.view else { c.fill(p, col::bg()); c.clip = old; return }; c.fill(p, v.bg); self.scroll = self.scroll.clamp(0.0, self.max_scroll()); self.want_images();
+        let old = c.push_clip(p); let seen = c.clip; let Some(v) = &self.view else { c.fill(p, col::bg()); c.clip = old; return }; c.fill(p, v.bg); self.scroll = self.scroll.clamp(0.0, self.max_scroll()); self.want_images();
         let items = std::mem::take(&mut self.view.as_mut().unwrap().items); let (top, bot) = (self.scroll, self.scroll + p.h as f32 / k); let sel = self.sel_range(); let px = |v: f32| (v * k).round() as i32;
         for (n, i) in items.iter().enumerate() {
             let (oy, ox) = if i.fixed { (0.0, 0.0) } else { (self.scroll, self.sx) }; if !i.fixed && (i.y > bot || i.y + i.h < top) { continue }
-            let cl = i.clip; if cl.0 > -1e6 { c.clip = p.inter({ let (a, b) = (px(cl.0 - ox), px(cl.1 - oy)); Rect::new(p.x + a, p.y + b, px(cl.2 - ox) - a, px(cl.3 - oy) - b) }); if c.clip.empty() { continue } } else { c.clip = p }
+            let cl = i.clip; if cl.0 > -1e6 { c.clip = seen.inter({ let (a, b) = (px(cl.0 - ox), px(cl.1 - oy)); Rect::new(p.x + a, p.y + b, px(cl.2 - ox) - a, px(cl.3 - oy) - b) }); if c.clip.empty() { continue } } else { c.clip = seen }
             let (x0, y0) = (p.x + px(i.x - ox), p.y + px(i.y - oy)); let r = Rect::new(x0, y0, p.x + px(i.x + i.w - ox) - x0, p.y + px(i.y + i.h - oy) - y0); let fade = |q: u32| if i.alpha < 1.0 { (((q >> 24) as f32 * i.alpha) as u32) << 24 | q & 0xffffff } else { q };
             match &i.op {
                 Op::Fill(q, rad) => c.round(r, px(*rad), fade(*q)), Op::Shadow(rad) => { let d = s(2); c.round(Rect::new(r.x - d / 2, r.y, r.w + d, r.h + d), px(*rad) + d / 2, 0x1e000000) }
@@ -237,7 +237,7 @@ impl Browser {
                 Op::Ctl(st) => self.draw_ctl(c, i.node, r, st, cx),
             }
         }
-        c.clip = p; if let Some(v) = &mut self.view { v.items = items }
+        c.clip = seen; if let Some(v) = &mut self.view { v.items = items }
         let ms = self.max_scroll(); if ms > 0.0 { let t = self.thumb(); c.fill(Rect::new(p.x + p.w - s(14), p.y, s(14), p.h), 0x14000000); c.round(t, t.w / 2, if cx.over(t) || self.sdrag { 0xff7d8f94 } else { 0xffa5b3b6 }) }
         if let Some(h) = &self.hover { if !h.starts_with('#') { let f = ui(12.5); let w = (width(h, f) as i32 + s(20)).min(p.w * 2 / 3); let r = Rect::new(p.x, p.y + p.h - s(26), w, s(26)); c.fill(r, col::panel()); c.text_fit(r.x as f32 + sf(10.0), mid(r, f), h, f, col::soft(), w as f32 - sf(20.0)); } }
         c.clip = old;

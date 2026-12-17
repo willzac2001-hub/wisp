@@ -8,6 +8,7 @@ cp $(find $A/wireless-regdb -name 'regulatory.db*') $O/drv/firmware/
 (cd src/wisp && cargo build --release --target x86_64-unknown-linux-musl)
 # Tools for setting up and checking the extra space on the stick that the full browser uses.
 mkdir -p $O/drv/tools; for p in e2fsprogs e2fsprogs-libs libcom_err libblkid libuuid libeconf; do find $A/$p \( -name mke2fs -o -name e2fsck -o -name "lib*.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/mke2fs ]
+cc -O2 -s -o $O/drv/tools/gputest src/gpu/gputest.c -ldl -lm   # the graphics test, which runs inside the full browser's pack
 for p in cryptsetup cryptsetup-libs device-mapper-libs json-c popt; do find $A/$p \( -name cryptsetup -o -name "lib*.so*" \) ! -type d -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/cryptsetup ]   # for the encrypted safe
 for p in ntfs-3g-progs ntfs-3g-libs dosfstools; do find $A/$p \( -name ntfsfix -o -name fsck.fat -o -name "libntfs-3g.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/ntfsfix ] && [ -x $O/drv/tools/fsck.fat ]   # for Rescue a PC
 # Start-up code for a PC whose whole drive is Wisp's. The same as the stick's, but it looks for that drive.

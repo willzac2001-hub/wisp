@@ -11,6 +11,7 @@ STARTING IT
 USING IT
   Super (Windows key)  home screen      Ctrl+N  new document     Ctrl+O  files
   Ctrl+T  new web page                  Alt+Tab switch window    Ctrl+W  close window
+  Windows key + left or right: side by side     + up: full size     + down: smaller
   Ctrl+Alt+T           terminal         Ctrl+Shift+Esc performance    F12 show drawing times
   In documents: Ctrl+S save, Ctrl+Z undo, Ctrl+B/I/U, Ctrl+F find, Ctrl+Enter new page.
                 Type "- " or "1. " at the start of a line to begin a list.

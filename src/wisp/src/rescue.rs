@@ -18,7 +18,7 @@ fn run(c: &str, a: &[&str], good: &[i32]) -> Result<String, String> { let o = st
 
 // ------------------------------------------------------------ PCs to leave alone
 /// A number that stands for this PC, without saying which one it is.
-fn pc() -> String { let d = |n: &str| rd(format!("/sys/class/dmi/id/{n}")); let t = [d("product_uuid"), d("board_serial"), d("product_name"), d("sys_vendor")].join("|"); ring::digest::digest(&ring::digest::SHA256, t.as_bytes()).as_ref()[..8].iter().map(|b| format!("{b:02x}")).collect() }
+pub fn pc() -> String { let d = |n: &str| rd(format!("/sys/class/dmi/id/{n}")); let t = [d("product_uuid"), d("board_serial"), d("product_name"), d("sys_vendor")].join("|"); ring::digest::digest(&ring::digest::SHA256, t.as_bytes()).as_ref()[..8].iter().map(|b| format!("{b:02x}")).collect() }
 pub fn hands_off() -> bool { settings::get("hands_off").map_or(false, |l| l.split(',').any(|x| x == pc())) }
 fn set_hands_off(on: bool) { let me = pc(); let mut v: Vec<String> = settings::get("hands_off").unwrap_or_default().split(',').filter(|x| !x.is_empty() && *x != me).map(|x| x.into()).collect(); if on { v.push(me) } settings::put("hands_off", &v.join(",")) }
 pub const OFF: &str = "this PC is marked “Never touch this PC” in Rescue a PC";

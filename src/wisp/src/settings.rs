@@ -63,6 +63,9 @@ const OPTS: &[Opt] = &[
     Opt { page: 0, title: "Home screen picture", key: "wall", def: 1, vals: &[("Hills", 1), ("Plain colour", 0)], note: "" },
     Opt { page: 0, title: "Recent documents on the home screen", key: "recent", def: 1, vals: ONOFF, note: "" },
     Opt { page: 0, title: "Show the date next to the clock", key: "bardate", def: 0, vals: ONOFF, note: "" },
+    Opt { page: 0, title: "New windows open", key: "win_open", def: 0, vals: &[("Full size", 0), ("As a smaller window", 1)], note: "Drag a window by its title bar. The sides of the screen put it side by side with another, and the top makes it full size." },
+    Opt { page: 0, title: "Wobbly windows", key: "wobble", def: 1, vals: ONOFF, note: "Windows bend like jelly when you drag them." },
+    Opt { page: 0, title: "Title bar on full-size windows", key: "titles", def: 1, vals: ONOFF, note: "Off gives more room. The Windows key with Down makes a window smaller again." },
     Opt { page: 6, title: "Night light", key: "night", def: 0, vals: &[("Off", 0), ("In the evening", 2), ("Always on", 1)], note: "Warmer colours with less blue light, easier on the eyes at night. It works in the full browser too." },
     Opt { page: 6, title: "How warm", key: "night_level", def: 2, vals: &[("A little", 1), ("Warm", 2), ("Very warm", 3)], note: "" },
     Opt { page: 6, title: "Evening starts at", key: "night_from", def: 20, vals: &[("6 pm", 18), ("7 pm", 19), ("8 pm", 20), ("9 pm", 21), ("10 pm", 22)], note: "It ends at 7 in the morning." },
@@ -91,7 +94,9 @@ const OPTS: &[Opt] = &[
     Opt { page: 5, title: "Bar at the bottom of the full browser", key: "full_bar", def: 1, vals: ONOFF, note: "Wi-Fi, battery, the time and a way back to Wisp. Takes effect the next time it opens." },
     Opt { page: 5, title: "Keep the full browser ready in memory", key: "full_ram", def: 1, vals: ONOFF, note: "It opens and runs much faster. Uses about 350 MB, on PCs with 6 GB or more. Takes effect after a restart." },
     Opt { page: 6, title: "Turn the screen black after", key: "blank", def: 10, vals: &[("Never", 0), ("2 min", 2), ("5 min", 5), ("10 min", 10), ("30 min", 30)], note: "Any key or movement brings it back." },
-    Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2)], note: "" },
+    Opt { page: 6, title: "When the lid is closed", key: "lid", def: 0, vals: &[("Sleep", 0), ("Turn the screen off", 1), ("Do nothing", 2)], note: "Nothing happens while another screen is plugged in." },
+    Opt { page: 6, title: "On battery, sleep when not used for", key: "sleep_idle", def: 0, vals: &[("Never", 0), ("15 min", 15), ("30 min", 30), ("1 hour", 60)], note: "It stays awake while sound is playing or a Python app is running." },
+    Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2), ("Sleep", 3)], note: "" },
     Opt { page: 6, title: "Processor", key: "cpu_mode", def: 0, vals: &[("Balanced", 0), ("Fastest", 1), ("Save battery", 2)], note: "Does nothing on PCs that manage this themselves." },
     Opt { page: 7, title: "Clock", key: "clock12", def: 0, vals: &[("24-hour", 0), ("12-hour", 1)], note: "" },
     Opt { page: 8, title: "Show the boot menu for", key: "boot_wait", def: 5, vals: &[("Skip it", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("Until I choose", -1)], note: "With Skip it, hold Shift or tap Esc while starting to see the menu." },
@@ -100,12 +105,14 @@ const OPTS: &[Opt] = &[
 ];
 /// Every page and choice by name, with its page, for the search box on the home screen.
 pub fn titles() -> Vec<(&'static str, usize)> { PAGES.iter().enumerate().map(|(i, p)| (p.0, i)).chain([("Install Wisp on this PC", 9), ("Copy Wisp to another stick", 9), ("Encrypt my files", 11), ("Lock screen", 11)]).chain(OPTS.iter().map(|o| (o.title, o.page))).collect() }
-fn val(o: &Opt) -> i64 { if o.key == "scale" { SCALE.load(std::sync::atomic::Ordering::Relaxed) as i64 } else { num(o.key).unwrap_or(o.def) } }
+fn val(o: &Opt) -> i64 { if o.key == "scale" { SCALE.load(std::sync::atomic::Ordering::Relaxed) as i64 } else if o.key == "lid" { crate::nap::choice() } else { num(o.key).unwrap_or(o.def) } }
 pub fn cpu_mode() { let m = num("cpu_mode").unwrap_or(0); let (gov, epp): (&[&str], &str) = match m { 1 => (&["performance"], "performance"), 2 => (&["powersave"], "power"), _ => (&["schedutil", "ondemand", "powersave"], "balance_performance") };
     for c in std::fs::read_dir("/sys/devices/system/cpu").into_iter().flatten().flatten() { let d = c.path().join("cpufreq"); let have = std::fs::read_to_string(d.join("scaling_available_governors")).unwrap_or_default(); if let Some(g) = gov.iter().find(|g| have.split_whitespace().any(|h| h == **g)) { let _ = std::fs::write(d.join("scaling_governor"), g); } let _ = std::fs::write(d.join("energy_performance_preference"), epp); } }
 /// Apply saved choices that live outside the desktop.
 pub fn apply_all() { if num("cpu_mode").unwrap_or(0) != 0 { cpu_mode() } }
 fn light() -> Option<std::path::PathBuf> { std::fs::read_dir("/sys/class/backlight").ok()?.flatten().next().map(|e| e.path()) }
+/// Switch the screen's own light off while nothing is shown.
+pub fn light_up(on: bool) { if let Some(d) = light() { let _ = std::fs::write(d.join("bl_power"), if on { "0" } else { "4" }); } }
 pub fn brightness() -> Option<i64> { let d = light()?; let g = |n: &str| std::fs::read_to_string(d.join(n)).ok()?.trim().parse::<i64>().ok(); Some(g("brightness")? * 100 / g("max_brightness")?.max(1)) }
 pub fn set_brightness(p: i64) { if let Some(d) = light() { if let Some(m) = std::fs::read_to_string(d.join("max_brightness")).ok().and_then(|m| m.trim().parse::<i64>().ok()) { let _ = std::fs::write(d.join("brightness"), (p.clamp(5, 100) * m / 100).max(1).to_string()); } } }
 
@@ -132,7 +139,7 @@ impl Settings {
         match a {
             Act::Page(p) => { self.page = p; self.scroll = 0; self.msg.clear(); self.sec = 0; self.words = words() }
             Act::Word(i) => self.word = i, Act::Sec(n) => self.secure(n, cx), Act::SecShow => { let s = !self.words[1].secret; for w in &mut self.words { w.secret = s } }
-            Act::Set(i, j) => { let o = &OPTS[i]; let v = o.vals[j].1; put(o.key, &v.to_string()); match o.key { "scale" => SCALE.store(v as u32, std::sync::atomic::Ordering::Relaxed), "cpu_mode" => cpu_mode(), "boot_wait" | "boot_pick" => crate::boot::save_menu(), _ => {} } }
+            Act::Set(i, j) => { let o = &OPTS[i]; let v = o.vals[j].1; put(o.key, &v.to_string()); match o.key { "lid" => put("nap_bad", ""), "scale" => SCALE.store(v as u32, std::sync::atomic::Ordering::Relaxed), "cpu_mode" => cpu_mode(), "boot_wait" | "boot_pick" => crate::boot::save_menu(), _ => {} } }
             Act::Net(i) => if let Some(n) = self.nets.get(i).cloned() { self.msg.clear(); if n.ent { self.msg = "This network needs a work or school login, which isn't supported yet.".into() } else { let l = n.lock; self.ask = Some((n, Field { secret: true, ..Default::default() })); if !l { self.connect() } } },
             Act::Connect => self.connect(), Act::Cancel => { self.ask = None; self.msg.clear(); self.trying = 0 } Act::Rescan => { wpa("SCAN"); self.msg = "Looking for networks…".into() }
             Act::Forget => { if let Some(id) = wpa("STATUS").and_then(|s| s.lines().find_map(|l| l.strip_prefix("id=").map(|s| s.to_string()))) { wpa(&format!("REMOVE_NETWORK {id}")); wpa("SAVE_CONFIG"); } self.refresh() }
