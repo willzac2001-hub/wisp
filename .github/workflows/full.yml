@@ -41,7 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p build/apps; gh release download apps --pattern stamp.txt --pattern apps.txt --dir build/apps || true
+          sudo mkdir -p build/apps; sudo chown "$(id -u)" build/apps   # "build" belongs to root after building the browser
+          gh release download apps --pattern stamp.txt --pattern apps.txt --dir build/apps || true
           have() { grep -qx "$1 $2" build/apps/stamp.txt 2>/dev/null; }
           have apps "$(src/apps/stamp)" && echo "apps=same" >> "$GITHUB_OUTPUT"
           have python "$(src/apps/stamp python)" && grep -q "^app python " build/apps/apps.txt && echo "python=same" >> "$GITHUB_OUTPUT"; true
