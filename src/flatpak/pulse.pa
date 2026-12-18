@@ -1,0 +1,9 @@
+# Sound for Flathub apps: PulseAudio on top of ALSA's "default", which shares the sound card with the full browser
+# (and follows the speakers or headphones picked in Wisp's Settings, through ~/.asoundrc).
+load-module module-alsa-sink device=default tsched=0
+load-module module-alsa-source device=default tsched=0
+load-module module-native-protocol-unix auth-anonymous=1
+load-module module-always-sink
+load-module module-stream-restore
+load-module module-default-device-restore
+load-module module-suspend-on-idle timeout=10

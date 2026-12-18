@@ -4,6 +4,8 @@
 export PATH=/usr/bin:/usr/sbin HOME=/home/wisp XDG_DATA_DIRS=/home/wisp/.local/share/flatpak/exports/share:/usr/share XDG_CONFIG_HOME=/home/wisp/.config XDG_CACHE_HOME=/home/wisp/.cache LANG=C.UTF-8
 flatpak --user remote-add --if-not-exists flathub /usr/lib/wisp/flathub.flatpakrepo >/dev/null 2>&1
 [ -n "$(flatpak --user config --get languages 2>/dev/null)" ] || flatpak --user config --set languages en >/dev/null 2>&1
+# Sound: one PulseAudio for all the apps open in the screen, started with the first.
+if [ "$1" = run ] && [ -n "$WAYLAND_DISPLAY" ] && ! pactl info >/dev/null 2>&1; then pulseaudio --daemonize=yes --exit-idle-time=-1 --disallow-exit --use-pid-file=no -n -F /usr/lib/wisp/pulse.pa >/dev/null 2>&1; fi
 # There's no system D-Bus here: questions meant for it (parental controls, for one) go to the session bus, which answers
 # "nobody here" rather than failing outright.
 case $1 in run) shift; set -- run --user "$@";; *) set -- --user "$@";; esac

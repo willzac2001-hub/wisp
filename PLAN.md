@@ -112,6 +112,13 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.19.1: Flathub apps with sound, Steam (18 December)
+- Sound: the add-on now has PulseAudio, started with the first app opened, on ALSA's "default" (shared with the full browser, and following ~/.asoundrc). Flatpak hands its socket to every app.
+- Steam from Flathub (com.valvesoftware.Steam) installs and runs in its sandbox here, 32-bit parts and Proton's Vulkan extension included (about 3 GB with its runtimes). Controllers: /run/udev is passed through.
+- The screen waits for as long as the app is still running before its first window, since Steam fetches its own runtime first.
+- Flathub window: a Popular list (Steam, Minecraft, Prism Launcher, Discord, Spotify, VS Code, OBS, GIMP, LibreOffice, VLC) and Update all.
+- Add-on: 164 packages, about 45 MB (video codecs that PulseAudio's GStreamer dependency pulled in are left out).
+
 ## 0.19.0: Flathub apps (18 December)
 - New optional add-on, Flatpak (build-flatpak.sh, src/flatpak): Debian's Flatpak 1.16 with bubblewrap, gpg and D-Bus, about 35 MB. Installed from Apps like Python.
 - "Flathub apps" window (flathub.rs): search Flathub, install, open, remove. Installed apps are listed there.

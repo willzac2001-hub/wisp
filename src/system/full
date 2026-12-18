@@ -59,7 +59,7 @@ case $1 in
         $b mkdir -p $X/usr $X/etc $X/proc $X/sys $X/dev $X/tmp $X/run/host $X/run/user/1000 $X/home/wisp $X/var/tmp $X/var/lib/flatpak; $b mount --bind $A/usr $X/usr; $b mount --bind $A/etc $X/etc
         for d in bin sbin lib lib64; do $b ln -s usr/$d $X/$d; done; $b chmod 1777 $X/var/tmp; $b mount -t proc proc $X/proc; $b mount --rbind /sys $X/sys; $b mount --rbind /dev $X/dev; $b mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $X/tmp
         $b cp /run/host/resolv.conf /run/hosts $X/run/host/ 2>/dev/null; $b cp /run/flatpak/.machine-id $X/run/host/machine-id; $b cp -L /run/localtime $X/run/host/localtime 2>/dev/null
-        $b mount --bind /run/user/1000 $X/run/user/1000; $b mount --bind /home/wisp $X/home/wisp; $b mount --bind /run/flatpak $X/home/wisp/.local/share/flatpak
+        $b mount --bind /run/user/1000 $X/run/user/1000; $b mkdir -p $X/run/udev; $b mount --bind /run/udev $X/run/udev 2>/dev/null; $b mount --bind /home/wisp $X/home/wisp; $b mount --bind /run/flatpak $X/home/wisp/.local/share/flatpak
         w=$($b ls /run/user/1000 | $b grep -m1 "^wayland-[0-9]*$"); cd $X && $b mount --move . / && exec $b chroot . /usr/lib/wisp/become /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w TZ="$TZ" /usr/lib/wisp/start "$@"' sh "$@"
     fi
     exec unshare -m /bin/sh -c 'S=$1 p=$2 H=$3 FL=$4; shift 4; mount --make-rprivate /; X=/tmp/fp.$$; mkdir -p $X; mount -t tmpfs -o mode=755 tmpfs $X || exit 1

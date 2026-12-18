@@ -1,6 +1,9 @@
 #!/bin/sh
-# Shown in the full browser's screen while Flatpak apps are open: Wisp starts each app, and this waits until the last one
-# closes, then goes back to Wisp. (Run by wisp-app, which mounts this add-on at /run/app/flatpak.)
+# Shown in the full browser's screen while Flathub apps are open: Wisp starts each app, and this waits until the last one is
+# done, then goes back to Wisp. (Run by wisp-app, which mounts this add-on at /run/app/flatpak.) Some apps, like Steam,
+# fetch more of themselves before their first window, so it waits for as long as the app is still running.
 n() { swaymsg -t get_tree | grep -c '"pid":'; }
-n0=$(n); i=0; while [ "$(n)" -le "$n0" ]; do i=$((i + 1)); [ $i -gt 180 ] && exit 0; sleep .5; done   # up to 90 s for the first window
+alive() { pgrep -u "$(id -u)" -x bwrap >/dev/null || pgrep -u "$(id -u)" -x flatpak >/dev/null; }
+n0=$(n); sleep 5; i=0
+while [ "$(n)" -le "$n0" ]; do alive || { i=$((i + 1)); [ $i -gt 20 ] && exit 0; }; sleep .5; done   # 10 s with nothing running: it failed
 while [ "$(n)" -gt "$n0" ]; do sleep 1; done; exit 0
