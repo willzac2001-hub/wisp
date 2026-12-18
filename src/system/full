@@ -8,8 +8,8 @@ tidy() { # encrypting, or deleting the encrypted files, was cut short; or the no
 space() { [ -z "$SAFE" ] && [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ] && [ ! -e /run/safe.later ] && return 1   # locked
   [ -e /run/disk ] && { mountpoint -q $DATA || { mkdir -p $DATA; mount --bind /disk/data $DATA && tidy; }; return; }
   # attach Wisp's extra space on the stick, checking it first in case the stick was pulled out
-  mountpoint -q $DATA && return 0; u=$(cat /run/stick); u=/dev/${u%?}   # the one on our own stick, if two are plugged in
-  l=$(blkid | grep 'LABEL="WISPDATA"'); d=$(echo "$l" | grep "^$u" | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
+  mountpoint -q $DATA && return 0; u=$(cat /run/stick); u=$(basename "$(readlink -f /sys/class/block/$u/..)")   # the drive our own stick or partition is on
+  l=$(blkid | grep 'LABEL="WISPDATA"'); d=$(echo "$l" | grep -E "^/dev/${u}p?[0-9]+:" | head -n1 | cut -d: -f1); [ -n "$d" ] || return 1
   mkdir -p $DATA; modprobe ext4; m=$(/drv/tools/e2fsck -p "$d"); [ $? -lt 4 ] || /drv/tools/e2fsck -y "$d"; case $m in *": clean,"*) ;; *) echo "$m";; esac; mount -t ext4 -o noatime,nosuid,nodev,commit=5 "$d" $DATA && tidy
 }
 # `gpu` loads only the graphics driver, from the same pack. `gputest` runs the graphics test with it,

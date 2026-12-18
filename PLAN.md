@@ -112,6 +112,13 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.0: Wisp beside Windows (18 December)
+- Rescue a PC: "Put Wisp in the empty space…" on a built-in drive with 20 GB or more unallocated (shrink a partition in Windows' Disk Management first). Also `clone beside DRIVE` in a terminal.
+- Wisp edits the GPT itself (clone.rs: Gpt): two new partitions in the biggest empty stretch, a FAT32 "Wisp" (an EFI system partition, so Windows gives it no drive letter; a quarter of the space, 4 to 64 GB) and ext4 "Wisp data" for the rest. Both headers and their checksums are rewritten; nothing else in the table changes. The kernel is told with BLKPG, since re-reading the whole drive fails while it's in use.
+- Copies Wisp across like the erase-and-install route (fill(), shared now), then adds "Wisp" first in the UEFI start-up list. Wisp's menu already offers Windows.
+- Needs UEFI, GPT and 512-byte sectors. Tested in a virtual PC on a drive laid out like Windows': table valid, Windows' partitions untouched, Wisp starts from it with no stick.
+- The data partition is now found by its drive (partitions numbered 10 and up didn't match before).
+
 ## 0.19.1: Flathub apps with sound, Steam (18 December)
 - Sound: the add-on now has PulseAudio, started with the first app opened, on ALSA's "default" (shared with the full browser, and following ~/.asoundrc). Flatpak hands its socket to every app.
 - Steam from Flathub (com.valvesoftware.Steam) installs and runs in its sandbox here, 32-bit parts and Proton's Vulkan extension included (about 3 GB with its runtimes). Controllers: /run/udev is passed through.
