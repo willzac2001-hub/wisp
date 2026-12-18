@@ -14,7 +14,7 @@ struct Hub { code: String, port: u16, stop: AtomicBool, guesses: AtomicU32, busy
 
 fn code() -> Option<String> { use ring::rand::SecureRandom; let r = ring::rand::SystemRandom::new(); let mut o = String::new(); while o.len() < 6 { let mut b = [0u8; 16]; r.fill(&mut b).ok()?; for x in b { if (x as usize) < 256 / LETTERS.len() * LETTERS.len() && o.len() < 6 { o.push(LETTERS[x as usize % LETTERS.len()] as char) } } } Some(o) }
 /// This PC's address on the network. (Nothing is sent: it only asks Linux which way it would go.)
-fn address() -> Option<IpAddr> { if let Ok(a) = std::env::var("WISP_ADDR") { return a.parse().ok() } let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?; s.connect("192.0.2.1:9").ok()?; s.local_addr().ok().map(|a| a.ip()).filter(|a| !a.is_loopback() && !a.is_unspecified()) }
+fn address() -> Option<IpAddr> { if let Ok(a) = std::env::var("WISP_ADDR") { return a.parse().ok() } if crate::hot::on().is_some() { return crate::hot::ADDR.parse().ok() } let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?; s.connect("192.0.2.1:9").ok()?; s.local_addr().ok().map(|a| a.ip()).filter(|a| !a.is_loopback() && !a.is_unspecified()) }
 /// A name that came from another device, made safe to use for a file on the stick.
 pub fn safe_name(n: &str) -> String {
     let n = n.rsplit(['/', '\\']).next().unwrap_or(""); let n: String = n.chars().map(|c| if c.is_control() || ":*?\"<>|".contains(c) { '_' } else { c }).filter(|c| !matches!(*c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect();

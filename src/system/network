@@ -8,6 +8,7 @@ while :; do
   for p in /sys/class/net/*; do
     i=${p##*/}
     case $i in lo|sit*|ip6*|tun*|dummy*|hwsim*) continue;; esac
+    [ -e "/run/hotspot.$i" ] && continue   # Wisp's own Wi-Fi network is using it
     if [ ! -e "/run/card.$i" ]; then
       : > "/run/card.$i"; ip link set "$i" up
       if [ -e "$p/phy80211" ]; then wpa_supplicant -B -i "$i" -D nl80211 -c /usb/system/wifi.conf -C /run/wpa; fi

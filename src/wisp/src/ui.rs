@@ -66,7 +66,7 @@ pub trait App {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Lock, Sound, Sun, Play, Snake, Cards, Bomb, Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock, Apps }
+pub enum Icon { Lock, Sound, Bt, Sun, Play, Snake, Cards, Bomb, Doc, Web, Folder, Gear, Power, Back, Fwd, Reload, Star, StarOn, Plus, Close, Home, Up, Trash, AlignL, AlignC, AlignR, AlignJ, Bullets, Numbers, Table, Search, Undo, Redo, Usb, Image, Drive, Reader, Menu, Down, Term, Gauge, Pad, Keys, Clock, Apps }
 pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
     let (x, y, w) = (r.x as f32, r.y as f32, r.w.min(r.h) as f32); let x = x + (r.w as f32 - w) / 2.0; let y = y + (r.h as f32 - w) / 2.0;
     let t = (w / 11.0).max(1.2);
@@ -76,6 +76,7 @@ pub fn icon(c: &mut Canvas, i: Icon, r: Rect, k: u32) {
     match i {
         Icon::Doc => { l(0.2, 0.08, 0.2, 0.92); l(0.2, 0.92, 0.8, 0.92); l(0.8, 0.92, 0.8, 0.3); l(0.8, 0.3, 0.58, 0.08); l(0.58, 0.08, 0.2, 0.08); l(0.35, 0.45, 0.65, 0.45); l(0.35, 0.62, 0.65, 0.62) }
         Icon::Lock => { l(0.18, 0.46, 0.82, 0.46); l(0.82, 0.46, 0.82, 0.9); l(0.82, 0.9, 0.18, 0.9); l(0.18, 0.9, 0.18, 0.46); circ(&mut l, 0.5, 0.34, 0.2, PI, 2.0 * PI); l(0.3, 0.34, 0.3, 0.46); l(0.7, 0.34, 0.7, 0.46); l(0.5, 0.62, 0.5, 0.74) }
+        Icon::Bt => { l(0.3, 0.3, 0.7, 0.68); l(0.7, 0.68, 0.5, 0.88); l(0.5, 0.88, 0.5, 0.12); l(0.5, 0.12, 0.7, 0.32); l(0.7, 0.32, 0.3, 0.7) }
         Icon::Sound => { l(0.1, 0.38, 0.28, 0.38); l(0.1, 0.38, 0.1, 0.62); l(0.1, 0.62, 0.28, 0.62); l(0.28, 0.38, 0.5, 0.18); l(0.28, 0.62, 0.5, 0.82); l(0.5, 0.18, 0.5, 0.82); circ(&mut l, 0.52, 0.5, 0.18, -PI * 0.3, PI * 0.3); circ(&mut l, 0.52, 0.5, 0.36, -PI * 0.3, PI * 0.3) }
         Icon::Sun => { circ(&mut l, 0.5, 0.5, 0.18, 0.0, 2.0 * PI); for i in 0..8 { let a = i as f32 * PI / 4.0; l(0.5 + 0.3 * a.cos(), 0.5 + 0.3 * a.sin(), 0.5 + 0.44 * a.cos(), 0.5 + 0.44 * a.sin()) } }
         Icon::Play => { circ(&mut l, 0.5, 0.5, 0.42, 0.0, 2.0 * PI); l(0.4, 0.3, 0.4, 0.7); l(0.4, 0.7, 0.72, 0.5); l(0.72, 0.5, 0.4, 0.3) }

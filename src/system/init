@@ -74,6 +74,7 @@ echo $pack > /run/pack
     mount --bind /drv/modules /lib/modules; mount --bind /drv/firmware /lib/firmware; load
   fi
   /bin/network &
+  /bin/bt &
   /bin/sticks &
   # Some parts only appear once another driver has settled, so look again a few times.
   for t in 2 4 8; do sleep $t; load; done

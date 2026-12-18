@@ -1,0 +1,20 @@
+#!/bin/sh
+# Starts Bluetooth once the PC has an adapter (built in, or a USB one plugged in later): D-Bus, BlueZ, and BlueALSA
+# for headphones. Pairings are kept in /usb/system/bluetooth.tar, inside the safe if there is one.
+B=/drv/bt; [ -x $B/bin/bluetoothd ] || exit 0
+while [ -e /usb/wisp/safe ] && [ ! -e /run/safe.open ]; do usleep 300000; done
+export LD_LIBRARY_PATH=$B/lib:/drv/tools ALSA_PLUGIN_DIR=$B/alsa-lib ALSA_CONFIG_DIR=/drv/tools/alsa ALSA_CONFIG_PATH=/drv/tools/alsa/alsa.conf
+modprobe -a bluetooth btusb uhid hidp bnep 2>/dev/null
+until ls /sys/class/bluetooth/hci* >/dev/null 2>&1; do sleep 4; done
+mkdir -p /run/dbus /run/bt /var/lib/bluealsa /usr/var/lib/bluealsa /etc/bluetooth; ln -sfn /run/bt /var/lib/bluetooth; chmod 700 /run/bt
+[ -f /usb/system/bluetooth.tar ] && tar -xf /usb/system/bluetooth.tar -C /run/bt 2>/dev/null
+[ -s /etc/machine-id ] || cat /proc/sys/kernel/random/uuid | tr -d - > /etc/machine-id
+printf '[General]\nName = Wisp\nClass = 0x00010c\nFastConnectable = true\nJustWorksRepairing = always\n[Policy]\nAutoEnable = true\nReconnectAttempts = 5\n' > /etc/bluetooth/main.conf
+printf '[General]\nUserspaceHID = true\nClassicBondedOnly = true\n' > /etc/bluetooth/input.conf
+rfkill unblock bluetooth 2>/dev/null
+$B/bin/dbus-daemon --config-file=$B/system.conf --fork --nopidfile || exit 1
+( while :; do $B/bin/bluetoothd -n -f /etc/bluetooth/main.conf >> /run/bt.log 2>&1; sleep 2; done ) &
+sleep 1; ( while :; do $B/bin/bluealsad -p a2dp-source -c sbc -c aac >> /run/bt.log 2>&1; sleep 3; done ) &
+sleep 1; : > /run/bt.ready
+# Bluetooth was switched off last time
+grep -q '^bt_on=0$' /usb/system/settings.txt 2>/dev/null && { sleep 2; $B/bin/bluetoothctl power off >/dev/null 2>&1; }

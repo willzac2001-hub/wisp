@@ -104,6 +104,14 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [x] Settings, Sound: volume, output (WISP_SOUND makes ~/.asoundrc for Chromium), test chime. amixer and aplay from Alpine in /drv/tools
 - Ryzen: 3D test 335 pictures/s at 1080p; only s2idle sleep (no deep), which is normal for it
 
+## 0.17.0: Bluetooth and offline connections (Will, 18 December)
+- [x] Bluetooth: BlueZ, D-Bus, BlueALSA from Alpine in /drv/bt (dl/bt.txt from src/system/apkdeps.py); /bin/bt starts them when an adapter appears; bt.rs keeps one bluetoothctl open; Settings, Bluetooth
+- [x] Headphones: Sound page lists them; the full browser plays to snd-aloop and alsaloop passes it to bluealsa
+- [x] Phone internet over Bluetooth (Network1.Connect nap, bnep0, then /bin/network's DHCP); USB tethering was already there, now labelled
+- [x] Wisp's own Wi-Fi: hostapd + dnsmasq, 10.42.0.1, no router offered (hot.rs). Tested with mac80211_hwsim: joined, got an address, turned off cleanly
+- [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
+- Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
+
 ## Next, agreed order
 1. Easy installer for Windows
 2. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive

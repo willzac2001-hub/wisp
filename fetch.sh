@@ -3,7 +3,9 @@
 # Needs: apt install curl xz-utils kmod squashfs-tools mtools dosfstools fdisk cpio grub-common musl-tools python3; and Rust with the x86_64-unknown-linux-musl target.
 set -e; cd "$(dirname "$0")"; mkdir -p dl/x dl/apk; cd dl; B=https://deb.debian.org/debian; A=https://dl-cdn.alpinelinux.org/alpine/latest-stable/main/x86_64
 for c in main non-free-firmware; do curl -sS $B/dists/trixie/$c/binary-amd64/Packages.xz | xz -d; done > packages.txt
-curl -sS $A/APKINDEX.tar.gz | tar xzO APKINDEX > apk.txt
+curl -sS $A/APKINDEX.tar.gz | tar xzO APKINDEX > apk.txt; AC=${A%/main/*}/community/x86_64; curl -sS $AC/APKINDEX.tar.gz | tar xzO APKINDEX > apk-community.txt
+python3 "$OLDPWD/src/system/apkdeps.py" bluez bluez-alsa bluez-alsa-utils dbus hostapd dnsmasq > bt.txt   # Bluetooth and the hotspot, with everything they need
+while read r p v s; do mkdir -p apk/$p; u=$A; [ $r = community ] && u=$AC; curl -sS $u/$p-$v.apk | tar xz -C apk/$p 2>/dev/null; echo "$p $v"; done < bt.txt
 cat > get.py <<'P'
 import re,subprocess,os
 pk={}
