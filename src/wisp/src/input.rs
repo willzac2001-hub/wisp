@@ -6,7 +6,7 @@ use std::collections::HashMap;
 struct Slot { on: bool, x: i32, y: i32, px: i32, py: i32, fresh: bool }
 /// One trackpad, touchscreen, mouse or keyboard.
 #[derive(Default)]
-struct Dev { fd: i32, name: String, pad: bool, clickpad: bool, mt: bool, ax: (i32, i32), ay: (i32, i32), /** units per millimetre */ res: (f32, f32), x: i32, y: i32, last: Option<(i32, i32)>, fresh: bool, acc: f32, wheel_hi: bool,
+struct Dev { /** when the last one-finger tap ended, and whether a tap-and-drag is under way */ last_tap: f64, tapdrag: bool, fd: i32, name: String, pad: bool, clickpad: bool, mt: bool, ax: (i32, i32), ay: (i32, i32), /** units per millimetre */ res: (f32, f32), x: i32, y: i32, last: Option<(i32, i32)>, fresh: bool, acc: f32, wheel_hi: bool,
     slots: [Slot; 10], cur: usize, tool: usize, n: usize, t0: f64, moved: f32, maxf: usize, quiet: f64, frac: f32, swipe: f32, swiped: bool, rdown: bool, typed_over: bool }
 pub struct Input { devs: HashMap<String, Dev>, watch: i32, seen: f64, pub pos: (f32, f32), shift: [bool; 2], ctrl: bool, alt: bool, altgr: bool, caps: bool, held: bool, last_click: (f64, i32, i32, u8), last_key: f64, rep: (i64, i64), /** devices with nothing for us, such as a lid switch */ dull: std::collections::HashSet<String>, /** when the hardware reported the oldest movement in this batch */ first: Option<(i64, i64)> }
 fn now() -> f64 { unsafe { let mut t: libc::timespec = std::mem::zeroed(); libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t); t.tv_sec as f64 + t.tv_nsec as f64 / 1e9 } }
@@ -75,9 +75,12 @@ impl Input {
         let mut big = (0f32, 0f32); let (mut sx, mut sy, mut k) = (0f32, 0f32, 0f32);
         for q in d.slots.iter_mut().filter(|q| q.on) { if !q.fresh { let v = ((q.x - q.px) as f32 / d.res.0, (q.y - q.py) as f32 / d.res.1); if v.0.hypot(v.1) > big.0.hypot(big.1) { big = v } sx += v.0; sy += v.1; k += 1.0 } q.fresh = false; q.px = q.x; q.py = q.y }
         if n != d.n {
+            // tap, then touch again straight away and slide: holds the button down, like other laptops ("tap and drag")
+            if d.n == 0 && n == 1 && t - d.last_tap < 0.3 && !self.held && opt("pad_drag", 1) == 1 { self.press(true, false, out); d.tapdrag = true }
+            if n == 0 && d.tapdrag { d.tapdrag = false; self.press(false, false, out); d.n = 0; d.last_tap = 0.0; return }
             if d.n == 0 { d.t0 = t; d.moved = 0.0; d.maxf = 0; d.swipe = 0.0; d.swiped = false; d.frac = 0.0; d.typed_over = opt("pad_typing", 1) == 1 && t - self.last_key < 0.4 }
             if n < d.n { d.quiet = t + 0.08 } // fingers never lift at quite the same moment
-            if n == 0 && t - d.t0 < 0.25 && d.moved < 1.5 && !self.held && !d.typed_over && opt("pad_tap", 1) == 1 { match d.maxf { 1 => { self.press(true, false, out); self.press(false, false, out) } 2 => { self.press(true, true, out); self.press(false, true, out) } _ => {} } }
+            if n == 0 && t - d.t0 < 0.25 && d.moved < 1.5 && !self.held && !d.typed_over && opt("pad_tap", 1) == 1 { match d.maxf { 1 => { self.press(true, false, out); self.press(false, false, out); d.last_tap = t } 2 => { self.press(true, true, out); self.press(false, true, out) } _ => {} } }
             d.n = n; d.maxf = d.maxf.max(n); return
         }
         if n == 0 || d.typed_over || t < d.quiet { return } d.moved += big.0.hypot(big.1);

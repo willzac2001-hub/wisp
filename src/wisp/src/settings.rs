@@ -96,6 +96,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 2, title: "Pointer speed", key: "ptr", def: 3, vals: SPEED, note: "" },
     Opt { page: 2, title: "Scrolling speed", key: "scroll", def: 3, vals: SPEED, note: "" },
     Opt { page: 2, title: "Tap to click", key: "pad_tap", def: 1, vals: ONOFF, note: "One finger clicks, two fingers right-click." },
+    Opt { page: 2, title: "Tap and drag", key: "pad_drag", def: 1, vals: ONOFF, note: "Tap, then touch again straight away and slide: it holds the button down, to drag windows and select text." },
     Opt { page: 2, title: "Two-finger scrolling moves", key: "pad_natural", def: 1, vals: &[("The page, like a phone", 1), ("The scroll bar, like a wheel", 0)], note: "" },
     Opt { page: 2, title: "Three-finger swipes", key: "pad_swipe", def: 1, vals: ONOFF, note: "Left or right switches window, up goes to the home screen." },
     Opt { page: 2, title: "Ignore the trackpad while typing", key: "pad_typing", def: 1, vals: ONOFF, note: "" },

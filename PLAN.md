@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.18.1: tap and drag (18 December)
+- Touchpads: tap, then touch again within 0.3 s and slide, and the button stays held until the finger lifts, so windows and text can be dragged without pressing. Two quick taps still make a double click.
+- Settings > Mouse and touchpad: "Tap and drag" (on by default).
+
 ## 0.18.0: stress test (18 December)
 - Performance gets a fourth tab, Stress test (also `wisp stress quick|full [seconds]` in a terminal). Quick takes about 2 minutes, full about 7.
 - src/gpu/bench.c, run inside the full browser's pack by `full bench`, so it has the real graphics driver:
