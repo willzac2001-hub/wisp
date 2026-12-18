@@ -45,22 +45,26 @@ jobs:
           gh release download apps --pattern stamp.txt --pattern apps.txt --dir build/apps || true
           have() { grep -qx "$1 $2" build/apps/stamp.txt 2>/dev/null; }
           have apps "$(src/apps/stamp)" && echo "apps=same" >> "$GITHUB_OUTPUT"
-          have python "$(src/apps/stamp python)" && grep -q "^app python " build/apps/apps.txt && echo "python=same" >> "$GITHUB_OUTPUT"; true
+          have python "$(src/apps/stamp python)" && grep -q "^app python " build/apps/apps.txt && echo "python=same" >> "$GITHUB_OUTPUT"
+          have flatpak "$(src/apps/stamp flatpak)" && grep -q "^app flatpak " build/apps/apps.txt && echo "flatpak=same" >> "$GITHUB_OUTPUT"; true
       - name: Build Moonlight and Stremio
         if: steps.apps.outputs.apps != 'same'
         run: |
           sudo apt-get install -y debootstrap debian-archive-keyring git
-          old=$(grep "^app python " build/apps/apps.txt 2>/dev/null || true); sudo ./build-apps.sh
+          old=$(grep -E "^app (python|flatpak) " build/apps/apps.txt 2>/dev/null || true); sudo ./build-apps.sh
           [ -z "$old" ] || echo "$old" | sudo tee -a build/apps/apps.txt
       - name: Build Python
         if: steps.apps.outputs.python != 'same'
         run: sudo ./build-python.sh
+      - name: Build Flatpak
+        if: steps.apps.outputs.flatpak != 'same'
+        run: sudo ./build-flatpak.sh
       - name: Publish the apps
-        if: steps.apps.outputs.apps != 'same' || steps.apps.outputs.python != 'same'
+        if: steps.apps.outputs.apps != 'same' || steps.apps.outputs.python != 'same' || steps.apps.outputs.flatpak != 'same'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view apps >/dev/null 2>&1 || gh release create apps --target "$GITHUB_SHA" --prerelease --latest=false --title "Apps for Wisp" --notes "Optional apps. Install them from Wisp: Apps, on the home screen. Nothing here needs downloading by hand. Each app's licence is inside it, and src/apps and src/python say exactly what it was built from."
           gh release upload apps --clobber build/apps/*.sfs
           gh release upload apps --clobber build/apps/apps.txt
-          printf 'apps %s\npython %s\n' "$(src/apps/stamp)" "$(src/apps/stamp python)" > stamp.txt; gh release upload apps --clobber stamp.txt
+          printf 'apps %s\npython %s\nflatpak %s\n' "$(src/apps/stamp)" "$(src/apps/stamp python)" "$(src/apps/stamp flatpak)" > stamp.txt; gh release upload apps --clobber stamp.txt

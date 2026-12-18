@@ -4,9 +4,10 @@ use crate::{files, full, gfx::*, ram, settings, ui::*}; use std::path::{Path, Pa
 
 /// What Wisp knows how to offer: its short name, its proper name, and what it's for.
 pub struct App1 { pub id: &'static str, pub name: &'static str, about: &'static str, how: &'static str, /** the website that the older, website-only version of it opened */ web: Option<&'static str> }
-pub const KNOWN: [App1; 3] = [App1 { id: "python", name: "Python", about: "Write and run Python apps. They can use packages, and work offline.", how: "Needs nothing else. On a stick, it and its packages go in the empty space at the end.", web: None },
+pub const KNOWN: [App1; 4] = [App1 { id: "python", name: "Python", about: "Write and run Python apps. They can use packages, and work offline.", how: "Needs nothing else. On a stick, it and its packages go in the empty space at the end.", web: None },
     App1 { id: "moonlight", name: "Moonlight", about: "Play your gaming PC's games on this one, over your home network.", how: "Put Sunshine on the gaming PC first. Ctrl+Alt+Shift+Q leaves a game.", web: None },
-    App1 { id: "stremio", name: "Stremio", about: "Films, series and channels in one place, in a window of its own.", how: "Includes Stremio's streaming server. The first time, press Allow when it asks about other apps on this device.", web: Some("https://web.stremio.com/") }];
+    App1 { id: "stremio", name: "Stremio", about: "Films, series and channels in one place, in a window of its own.", how: "Includes Stremio's streaming server. The first time, press Allow when it asks about other apps on this device.", web: Some("https://web.stremio.com/") },
+    App1 { id: "flatpak", name: "Flathub apps", about: "Thousands of desktop apps, such as GIMP, LibreOffice, OBS and VS Code.", how: "Needs Wisp's extra space. The first app also fetches a shared base of 0.5 to 1 GB.", web: None }];
 #[derive(Default, Clone)] pub struct State { pub busy: Option<&'static str>, /** which app `line` is about */ about: Option<&'static str>, pub line: String, pub done: f32, /** how far each one's download is known: name, version, size, checksum */ list: Vec<(String, String, u64, String)> }
 pub static STATE: Mutex<State> = Mutex::new(State { busy: None, about: None, line: String::new(), done: 0.0, list: vec![] });
 
@@ -43,7 +44,8 @@ pub fn remove(id: &'static str) -> Result<(), String> {
     if site(id).is_some() { settings::put(&format!("app_{id}"), ""); return Ok(()) }
     if id == "python" { if crate::pyapp::busy() { return Err("Close your Python apps first".into()) } let _ = std::process::Command::new("/bin/pyrun").arg("off").status(); }
     if full::running() && id != "python" { return Err("Close the full browser's screen first".into()) } if files::away() { return Err("The Wisp stick is unplugged".into()) } if STATE.lock().unwrap().busy.is_some() { return Err("It's busy downloading".into()) }
-    let _g = ram::STICK.lock().unwrap_or_else(|e| e.into_inner()); let sp = full::script(&["space"]) == 0 && full::mounted(); for d in [PathBuf::from("/data/apps"), PathBuf::from("/ram/apps"), files::home().join("wisp/apps")] { for e in ["sfs", "new", "version"] { let _ = std::fs::remove_file(d.join(format!("{id}.{e}"))); } } if id == "python" { for d in [PathBuf::from("/data/python"), files::home().join("wisp/python")] { let _ = std::fs::remove_dir_all(d); } } if sp { full::script(&["leave"]); } settings::put(&format!("app_{id}"), ""); Ok(())
+    let _g = ram::STICK.lock().unwrap_or_else(|e| e.into_inner()); let sp = full::script(&["space"]) == 0 && full::mounted(); if id == "flatpak" { let _ = std::fs::remove_dir_all("/data/flatpak"); }   // the Flathub apps themselves, which can be gigabytes
+    for d in [PathBuf::from("/data/apps"), PathBuf::from("/ram/apps"), files::home().join("wisp/apps")] { for e in ["sfs", "new", "version"] { let _ = std::fs::remove_file(d.join(format!("{id}.{e}"))); } } if id == "python" { for d in [PathBuf::from("/data/python"), files::home().join("wisp/python")] { let _ = std::fs::remove_dir_all(d); } } if sp { full::script(&["leave"]); } settings::put(&format!("app_{id}"), ""); Ok(())
 }
 /// Before opening: when the browser lives in memory the app does too, so the stick can still be unplugged.
 pub fn ready(id: &str) -> Result<(), String> {
@@ -73,7 +75,7 @@ impl App for Store {
     }
     fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
         match e { Event::Down { x, y, right: false, .. } => { let h = self.hits.at(x, y); if !matches!(h, Some(Act::Yes(_))) { self.sure = None } match h {
-                Some(Act::Get(i)) => if KNOWN[i].id != "python" && full::version().is_none() { cx.cmds.push(Cmd::SetPage(5)); cx.toast(format!("{} needs the full browser. Install it here first.", KNOWN[i].name)) } else { start(KNOWN[i].id) }, Some(Act::Open(i)) if KNOWN[i].id == "python" => cx.cmds.push(Cmd::Code(None, 0)), Some(Act::Open(i)) => cx.cmds.push(Cmd::Full(format!("app:{}", KNOWN[i].id))), Some(Act::Drop(i)) => self.sure = Some(i), Some(Act::Yes(i)) => { self.sure = None; if let Err(e) = remove(KNOWN[i].id) { cx.toast(e + ".") } else { STATE.lock().unwrap().line.clear() } }
+                Some(Act::Get(i)) => if KNOWN[i].id != "python" && full::version().is_none() { cx.cmds.push(Cmd::SetPage(5)); cx.toast(format!("{} needs the full browser. Install it here first.", KNOWN[i].name)) } else { start(KNOWN[i].id) }, Some(Act::Open(i)) if KNOWN[i].id == "python" => cx.cmds.push(Cmd::Code(None, 0)), Some(Act::Open(i)) if KNOWN[i].id == "flatpak" => cx.cmds.push(Cmd::Flathub), Some(Act::Open(i)) => cx.cmds.push(Cmd::Full(format!("app:{}", KNOWN[i].id))), Some(Act::Drop(i)) => self.sure = Some(i), Some(Act::Yes(i)) => { self.sure = None; if let Err(e) = remove(KNOWN[i].id) { cx.toast(e + ".") } else { STATE.lock().unwrap().line.clear() } }
                 Some(Act::Browser) => cx.cmds.push(Cmd::SetPage(5)), Some(Act::OpenFull) => cx.cmds.push(Cmd::Full("browser".into())), Some(Act::Game(i)) => cx.cmds.push(Cmd::Game(i)), Some(Act::Rescue) => cx.cmds.push(Cmd::Rescue), Some(Act::Mine) => cx.cmds.push(Cmd::Files), None => return false } true }
             Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Wheel { dy, .. } => { self.scroll += dy; true } Event::Tick => STATE.lock().unwrap().busy.is_some() || self.tall == 0, _ => false }
     }

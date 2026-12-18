@@ -1,4 +1,4 @@
 #!/bin/sh
-# A number that changes only when something the optional apps are built from changes. `stamp` for the apps, `stamp python` for Python.
-cd "$(dirname "$0")/../.."; case $1 in python) set -- build-python.sh src/python src/full/parts.py;; *) set -- build-apps.sh src/apps;; esac
+# A number that changes only when something the optional apps are built from changes. `stamp` for the apps, `stamp python` for Python, `stamp flatpak` for Flatpak.
+cd "$(dirname "$0")/../.."; case $1 in python) set -- build-python.sh src/python src/full/parts.py;; flatpak) set -- build-flatpak.sh src/flatpak src/full/parts.py;; *) set -- build-apps.sh src/apps;; esac
 find "$@" -type f ! -name stamp | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16

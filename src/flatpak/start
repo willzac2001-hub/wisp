@@ -1,0 +1,10 @@
+#!/bin/sh
+# Inside the Flatpak add-on, as the wisp user. Arguments go to flatpak, with a D-Bus session of its own (installing and most
+# apps need one). Only English translations are fetched, which saves a lot of space.
+export PATH=/usr/bin:/usr/sbin HOME=/home/wisp XDG_DATA_DIRS=/home/wisp/.local/share/flatpak/exports/share:/usr/share XDG_CONFIG_HOME=/home/wisp/.config XDG_CACHE_HOME=/home/wisp/.cache LANG=C.UTF-8
+flatpak --user remote-add --if-not-exists flathub /usr/lib/wisp/flathub.flatpakrepo >/dev/null 2>&1
+[ -n "$(flatpak --user config --get languages 2>/dev/null)" ] || flatpak --user config --set languages en >/dev/null 2>&1
+# There's no system D-Bus here: questions meant for it (parental controls, for one) go to the session bus, which answers
+# "nobody here" rather than failing outright.
+case $1 in run) shift; set -- run --user "$@";; *) set -- --user "$@";; esac
+exec dbus-run-session -- sh -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec flatpak "$@"' sh "$@"

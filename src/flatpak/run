@@ -1,0 +1,6 @@
+#!/bin/sh
+# Shown in the full browser's screen while Flatpak apps are open: Wisp starts each app, and this waits until the last one
+# closes, then goes back to Wisp. (Run by wisp-app, which mounts this add-on at /run/app/flatpak.)
+n() { swaymsg -t get_tree | grep -c '"pid":'; }
+n0=$(n); i=0; while [ "$(n)" -le "$n0" ]; do i=$((i + 1)); [ $i -gt 180 ] && exit 0; sleep .5; done   # up to 90 s for the first window
+while [ "$(n)" -gt "$n0" ]; do sleep 1; done; exit 0

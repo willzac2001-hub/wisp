@@ -1,0 +1,1 @@
+systemd systemd-sysv libpam-systemd polkitd pkexec policykit-1 dbus-user-session dbus-system-bus-common adduser passwd perl perl-base debconf init-system-helpers sensible-utils ucf dpkg tar gnupg-l10n pinentry-curses fuse3 libpam-modules libpam-runtime xdg-desktop-portal xdg-desktop-portal-gtk p11-kit

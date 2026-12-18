@@ -112,6 +112,15 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.19.0: Flathub apps (18 December)
+- New optional add-on, Flatpak (build-flatpak.sh, src/flatpak): Debian's Flatpak 1.16 with bubblewrap, gpg and D-Bus, about 35 MB. Installed from Apps like Python.
+- "Flathub apps" window (flathub.rs): search Flathub, install, open, remove. Installed apps are listed there.
+- `full fp ARGS` runs flatpak as the wisp user in a root built from the add-on's usr and etc. Apps are kept in /data/flatpak, outside the home folder (which may be copied into memory). Only English translations are fetched.
+- Opening an app starts the full browser's screen on a page of its own (src/flatpak/run waits there until the app's last window closes); while the screen is open, the sandbox is made inside its view of the disks, since mounts can't be borrowed from another namespace.
+- No system D-Bus: its questions (parental controls) go to the session bus, which answers "nobody here".
+- Removing the add-on also deletes the apps.
+- Not yet: sound for apps that need PulseAudio or PipeWire.
+
 ## 0.18.2: stress test fixes, from the first real run on the HP (18 December)
 - Game test: the processor works out the next picture while the graphics chip draws this one, like a real game. Before, each waited for the other, so the Iris Xe idled at about 270 MHz and the result was too low.
 - Long run: shorter windows; "at the start" is the best of the first few seconds, since the HP drops from 3.9 to 2.0 GHz within 4 s.

@@ -1,0 +1,3 @@
+flatpak bubblewrap xdg-dbus-proxy dbus-daemon dbus-bin gpg gpgv gpgconf gpg-agent dirmngr
+busybox-static libc-bin tzdata ca-certificates fonts-dejavu-core fontconfig-config
+desktop-file-utils shared-mime-info gtk-update-icon-cache hicolor-icon-theme

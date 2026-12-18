@@ -1,7 +1,7 @@
 #!/bin/sh
 # The optional full browser. `full run [address]` shows it and returns when it closes. Wisp lets go of the screen first.
 # Result: 0 closed normally, 3 no graphics driver for this PC, 4 made for another version of Wisp, 5 not installed.
-[ "$1" = bench ] && exec 2>>/tmp/full.log || exec >>/tmp/full.log 2>&1; [ "$1" = run ] && echo "== $(date) $*"
+case $1 in bench) exec 2>>/tmp/full.log;; fp) ;; *) exec >>/tmp/full.log 2>&1;; esac; [ "$1" = run ] && echo "== $(date) $*"
 DATA=/data; export LD_LIBRARY_PATH=/drv/tools
 tidy() { # encrypting, or deleting the encrypted files, was cut short; or the note that says they exist was lost
   [ -n "$SAFE" ] || { rm -f $DATA/safe.new; [ -e $DATA/safe.img ] && [ ! -e /usb/wisp/safe ] && echo ok > /usb/wisp/safe; }; return 0; }
@@ -41,6 +41,34 @@ case $1 in
     p=$(pidof sway); p=${p%% *}; [ -n "$p" ] || exit 1; mountpoint -q /proc/$p/root/run/app/$2 && exit 0; for a in /ram $DATA /usb/wisp; do [ -f "$a/apps/$2.sfs" ] && break; done
     l=$(losetup -f); losetup -r $l "$a/apps/$2.sfs" || exit 1; unset LD_LIBRARY_PATH; q=/proc/$p/root/run; mkdir -p $q/app/$2; cp /bin/busybox $q/wisp/busybox; nsenter -t $p -m -r /run/wisp/busybox mount -t squashfs -o ro,nosuid,nodev $l /run/app/$2; r=$?; rm -f $q/wisp/busybox; losetup -d $l; exit $r;;
   space) space; exit;;
+  fp) # fp ARGS: Flatpak, from its add-on, as the wisp user. `fp run ID` opens an app in the full browser's screen, which Wisp
+    # starts first. The apps live in Wisp's extra space; the add-on gives only usr and etc, and the rest of the root is made here.
+    shift; S=; for a in /ram $DATA /usb/wisp; do [ -f "$a/apps/flatpak.sfs" ] && { S=$a/apps/flatpak.sfs; break; }; done
+    p=; if [ "$1" = run ]; then i=0; while [ $i -lt 120 ]; do p=$(pidof sway); p=${p%% *}; [ -n "$p" ] && ls /proc/$p/root/run/user/1000/wayland-* >/dev/null 2>&1 && break; p=; i=$((i + 1)); sleep .5; done; [ -n "$p" ] || { echo "no the full browser's screen didn't open"; exit 7; }; fi
+    # the apps: outside the home folder, which may be copied into memory. While the screen is open, through its own view.
+    FL=; H=; [ -n "$p" ] && [ -d /proc/$p/root/run/flatpak ] && FL=/proc/$p/root/run/flatpak && H=/proc/$p/root/home/wisp
+    if [ -z "$FL" ]; then space && { mountpoint -q $DATA || [ -e /run/disk ]; } || { echo "no apps need Wisp's extra space"; exit 6; }; FL=$DATA/flatpak; H=$DATA/home; [ -n "$p" ] && H=/proc/$p/root/home/wisp
+      [ -n "$S" ] || for a in $DATA /usb/wisp; do [ -f "$a/apps/flatpak.sfs" ] && { S=$a/apps/flatpak.sfs; break; }; done; fi
+    [ -n "$S" ] || { echo "no Flatpak isn't installed"; exit 5; }
+    for d in $FL $H $H/.local $H/.local/share $H/.local/share/flatpak; do [ -d $d ] || { mkdir -p $d; chown 1000:1000 $d; }; done
+    [ -s $FL/.machine-id ] || tr -d '-' < /proc/sys/kernel/random/uuid > $FL/.machine-id
+    unset LD_LIBRARY_PATH; modprobe loop 2>/dev/null
+    if [ -n "$p" ]; then   # inside the screen's own view of the disks, since its folders can't be borrowed from outside it
+      q=/proc/$p/root; mountpoint -q $q/run/app/flatpak || "$0" app flatpak || exit 5; mkdir -p $q/run/wisp/fp; cp /bin/busybox $q/run/wisp/fp/busybox
+      exec nsenter -t $p -m -r /run/wisp/fp/busybox unshare -m /run/wisp/fp/busybox sh -c 'b=/run/wisp/fp/busybox; A=/run/app/flatpak; $b mount --make-rprivate /; X=/tmp/fp.$$; $b mkdir -p $X; $b mount -t tmpfs -o mode=755 tmpfs $X || exit 1
+        $b mkdir -p $X/usr $X/etc $X/proc $X/sys $X/dev $X/tmp $X/run/host $X/run/user/1000 $X/home/wisp $X/var/tmp $X/var/lib/flatpak; $b mount --bind $A/usr $X/usr; $b mount --bind $A/etc $X/etc
+        for d in bin sbin lib lib64; do $b ln -s usr/$d $X/$d; done; $b chmod 1777 $X/var/tmp; $b mount -t proc proc $X/proc; $b mount --rbind /sys $X/sys; $b mount --rbind /dev $X/dev; $b mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $X/tmp
+        $b cp /run/host/resolv.conf /run/hosts $X/run/host/ 2>/dev/null; $b cp /run/flatpak/.machine-id $X/run/host/machine-id; $b cp -L /run/localtime $X/run/host/localtime 2>/dev/null
+        $b mount --bind /run/user/1000 $X/run/user/1000; $b mount --bind /home/wisp $X/home/wisp; $b mount --bind /run/flatpak $X/home/wisp/.local/share/flatpak
+        w=$($b ls /run/user/1000 | $b grep -m1 "^wayland-[0-9]*$"); cd $X && $b mount --move . / && exec $b chroot . /usr/lib/wisp/become /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w TZ="$TZ" /usr/lib/wisp/start "$@"' sh "$@"
+    fi
+    exec unshare -m /bin/sh -c 'S=$1 p=$2 H=$3 FL=$4; shift 4; mount --make-rprivate /; X=/tmp/fp.$$; mkdir -p $X; mount -t tmpfs -o mode=755 tmpfs $X || exit 1
+      mkdir -p $X/a $X/usr $X/etc $X/proc $X/sys $X/dev $X/tmp $X/run/host $X/run/user/1000 $X/home/wisp $X/var/tmp $X/var/lib/flatpak; mount -t squashfs -o loop,ro,nodev $S $X/a || exit 5
+      mount --bind $X/a/usr $X/usr; mount --bind $X/a/etc $X/etc; for d in bin sbin lib lib64; do ln -s usr/$d $X/$d; done; chmod 1777 $X/var/tmp
+      mount -t proc proc $X/proc; mount --rbind /sys $X/sys; mount --rbind /dev $X/dev; mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $X/tmp
+      cp /etc/resolv.conf /etc/hosts $X/run/host/ 2>/dev/null; cp $FL/.machine-id $X/run/host/machine-id; cp /etc/localtime $X/run/host/localtime 2>/dev/null; chown 1000:1000 $X/run/user/1000; chmod 700 $X/run/user/1000
+      [ -n "$p" ] && mount --bind /proc/$p/root/run/user/1000 $X/run/user/1000; mount --bind $H $X/home/wisp; mount --bind $FL $X/home/wisp/.local/share/flatpak
+      w=$(ls $X/run/user/1000 2>/dev/null | grep -m1 "^wayland-[0-9]*$"); cd $X && mount --move . / && exec chroot . /usr/lib/wisp/become /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w TZ="$TZ" /usr/lib/wisp/start "$@"' sh "$S" "$p" "$H" "$FL" "$@";;
   leave) [ -e /run/safe.open ] && exit 0; umount $DATA 2>/dev/null || umount -l $DATA; exit;;
   ram) mkdir -p /ram; mountpoint -q /ram || mount -t tmpfs -o size=75%,mode=755,nosuid,nodev tmpfs /ram; exit;;
   run)
