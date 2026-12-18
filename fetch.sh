@@ -17,5 +17,5 @@ for n in [k]+'shim-signed shim-helpers-amd64-signed grub-efi-amd64-signed grub-p
     subprocess.check_call(['dpkg-deb','-x',f,'x/'+n]); print(n,pk[n]['Version'])
 P
 python3 get.py
-for p in busybox-static wpa_supplicant libnl3 libssl3 libcrypto3 musl dbus-libs pcsc-lite-libs wireless-regdb e2fsprogs e2fsprogs-libs libcom_err libblkid libuuid libeconf cryptsetup cryptsetup-libs device-mapper-libs json-c popt ntfs-3g-progs ntfs-3g-libs dosfstools; do
+for p in busybox-static wpa_supplicant libnl3 libssl3 libcrypto3 musl dbus-libs pcsc-lite-libs wireless-regdb e2fsprogs e2fsprogs-libs libcom_err libblkid libuuid libeconf cryptsetup cryptsetup-libs device-mapper-libs json-c popt ntfs-3g-progs ntfs-3g-libs dosfstools alsa-utils alsa-lib; do
   v=$(awk -v p=$p 'BEGIN{RS="";FS="\n"}{n=0;for(i=1;i<=NF;i++){if($i=="P:"p)n=1;if($i~/^V:/)v=substr($i,3)}if(n){print v;exit}}' apk.txt); mkdir -p apk/$p; curl -sS $A/$p-$v.apk | tar xz -C apk/$p 2>/dev/null; echo "$p $v"; done

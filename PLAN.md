@@ -99,6 +99,11 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not yet tried on real laptops: waking up with the AMD and Intel drivers, the 3D test's numbers
 - virtio-gpu in QEMU loses its picture after deep sleep. Test with VGA=std instead
 
+## 0.16.1: sound and brightness without the full browser (Will, 18 December)
+- [x] Graphics and sound drivers load a few seconds after start-up (`full gpu`, setting drivers_boot), so brightness, sound and deep sleep work straight away
+- [x] Settings, Sound: volume, output (WISP_SOUND makes ~/.asoundrc for Chromium), test chime. amixer and aplay from Alpine in /drv/tools
+- Ryzen: 3D test 335 pictures/s at 1080p; only s2idle sleep (no deep), which is normal for it
+
 ## Next, agreed order
 1. Easy installer for Windows
 2. Steam with Proton: only the AMD and Intel drivers, needs Wisp on a real drive

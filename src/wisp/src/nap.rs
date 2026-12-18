@@ -56,6 +56,6 @@ fn now() -> f64 { unsafe { let mut t: libc::timespec = std::mem::zeroed(); libc:
 /// Is there a proper graphics driver, rather than only the picture the PC's firmware set up?
 pub fn driver() -> bool { std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().any(|e| { let n = e.file_name().to_string_lossy().to_string(); n.starts_with("card") && !n.contains('-') && std::fs::read_link(e.path().join("device/driver")).map_or(false, |l| !l.to_string_lossy().contains("simple")) }) }
 /// Ask the desktop to load the graphics driver, and wait for it. For jobs on other threads.
-pub fn want_driver() -> bool { if driver() { return true } if !HERE.load(Relaxed) { return false } DRIVER.store(1, Relaxed); crate::ui::wake(); let t = Instant::now(); while DRIVER.load(Relaxed) != 2 && t.elapsed().as_secs() < 60 { std::thread::sleep(Duration::from_millis(100)) } driver() }
+pub fn want_driver() -> bool { if driver() && crate::sound::ready() { return true } if !HERE.load(Relaxed) { return false } DRIVER.store(1, Relaxed); crate::ui::wake(); let t = Instant::now(); while DRIVER.load(Relaxed) != 2 && t.elapsed().as_secs() < 60 { std::thread::sleep(Duration::from_millis(100)) } driver() }
 #[cfg(test)]
 mod tests { use super::*; #[test] fn nap_picks_a_safe_kind() { assert_eq!(kind("s2idle [deep]", true), Ok(None)); assert_eq!(kind("s2idle [deep]", false), Ok(Some("s2idle"))); assert_eq!(kind("[s2idle]", false), Ok(Some("s2idle"))); assert!(kind("[deep]", false).is_err()) } }
