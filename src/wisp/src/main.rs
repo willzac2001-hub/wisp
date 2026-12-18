@@ -77,7 +77,7 @@ fn run() -> i32 {
     SCALE.store(settings::num("scale").map(|v| v as u32).filter(|v| (50..=400).contains(v)).unwrap_or(auto_scale(scr.h)), Relaxed);
     let pipe = unsafe { let mut p = [0i32; 2]; libc::pipe2(p.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC); set_wake(p[1]); p[0] };
     quiet_console(); safe::load();
-    settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen(); net::watch::start(); net::radio::start(); nap::start(); bt::start();
+    settings::apply_all(); settings::LATER.store(true, Relaxed); power::start(); ctl::listen(); net::watch::start(); net::radio::start(); nap::start(); bt::start(); settings::watch();
     let mut size = (scr.w, scr.h); let mut inp = input::Input::new(scr.w, scr.h); let mut c = Canvas::new(scr.w, scr.h); let mut d = Desktop::new(); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); let mut open: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
     let (mut redraw, mut tick, mut blink, mut typed, mut moved) = (true, Instant::now(), Instant::now(), None::<Instant>, None::<Duration>);
     let (mut frame, mut lit) = (Instant::now(), true);

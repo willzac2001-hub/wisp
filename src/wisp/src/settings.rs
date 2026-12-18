@@ -44,8 +44,32 @@ fn join(n: &Net, pass: &str) -> Result<(), String> {
     if n.lock { if pass.len() < 8 { wpa(&format!("REMOVE_NETWORK {id}")); return Err("Wi-Fi passwords have at least 8 characters".into()) } let p: String = pass.chars().filter(|c| *c != '"').collect(); if p != pass { return Err("Passwords containing \" aren't supported yet".into()) }
         if n.sae_only { ok(format!("SET_NETWORK {id} key_mgmt SAE"))?; ok(format!("SET_NETWORK {id} ieee80211w 2"))?; ok(format!("SET_NETWORK {id} sae_password \"{pass}\""))? } else { ok(format!("SET_NETWORK {id} key_mgmt WPA-PSK WPA-PSK-SHA256"))?; ok(format!("SET_NETWORK {id} ieee80211w 1"))?; ok(format!("SET_NETWORK {id} psk \"{pass}\""))? }
     } else { ok(format!("SET_NETWORK {id} key_mgmt NONE"))? }
-    ok(format!("SELECT_NETWORK {id}"))?; wpa("ENABLE_NETWORK all"); Ok(())
+    // The one chosen last wins when several saved ones are in range.
+    let pri = num("wifi_pri").unwrap_or(0) + 1; put("wifi_pri", &pri.to_string()); let _ = ok(format!("SET_NETWORK {id} priority {pri}"));
+    ok(format!("SELECT_NETWORK {id}"))?; wpa("ENABLE_NETWORK all"); *PICKED.lock().unwrap() = Some(std::time::Instant::now()); Ok(())
 }
+static PICKED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// Can we reach the internet, rather than only the Wi-Fi box?
+pub fn internet() -> bool { use std::net::{SocketAddr, TcpStream}; ["1.1.1.1:443", "8.8.8.8:443", "9.9.9.9:443"].iter().any(|a| TcpStream::connect_timeout(&a.parse::<SocketAddr>().unwrap(), std::time::Duration::from_secs(4)).is_ok()) }
+/// Saved networks that are in range right now: (id, name).
+fn saved_here() -> Vec<(String, String)> { let near: Vec<String> = scan().into_iter().map(|n| n.name).collect(); wpa("LIST_NETWORKS").unwrap_or_default().lines().skip(1).filter_map(|l| { let f: Vec<&str> = l.split('\t').collect(); (f.len() > 1).then(|| (f[0].to_string(), plain(f[1]))) }).filter(|(_, n)| near.contains(n)).collect() }
+/// A saved network that lets you join but has no internet (a work or guest Wi-Fi, say) is left for another saved one in range.
+/// It's set aside for ten minutes, and only when something else is there to use instead.
+pub fn watch() { std::thread::Builder::new().name("wifi-watch".into()).stack_size(256 << 10).spawn(|| { let mut bad = 0u32; let mut aside: Vec<(String, std::time::Instant)> = vec![]; let mut was = String::new(); let mut n = 0u32; loop { std::thread::sleep(std::time::Duration::from_secs(2));
+    // Moved to another network so quickly that the card never looked unplugged: ask the new one for an address, or the old one is kept and nothing gets through.
+    if let Some(d) = wifi_dev() { let s = wpa("STATUS").unwrap_or_default(); let now = if s.contains("wpa_state=COMPLETED") { s.lines().find_map(|l| l.strip_prefix("ssid=")).unwrap_or("").to_string() } else { String::new() }; if !now.is_empty() && !was.is_empty() && now != was { let _ = std::fs::write(format!("/run/card.{d}"), "0\n"); } if !now.is_empty() { was = now } }
+    n += 1; if n % 5 != 0 { continue }
+    if !aside.is_empty() && aside.iter().all(|a| a.1.elapsed().as_secs() >= 600) { aside.clear(); wpa("BSSID_IGNORE clear"); wpa("BLACKLIST clear"); }
+    if crate::hot::on().is_some() || wifi_dev().is_none() { bad = 0; continue } let s = wpa("STATUS").unwrap_or_default(); let g = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).map(|x| x.to_string());
+    if g("wpa_state=").as_deref() != Some("COMPLETED") || PICKED.lock().unwrap().map_or(false, |t| t.elapsed().as_secs() < 180) { bad = 0; continue }
+    // A cable or phone over USB doing the work is fine too.
+    if internet() { bad = 0; continue } bad += 1; if bad < 5 { continue } bad = 0;
+    let (Some(id), Some(name)) = (g("id="), g("ssid=").map(|x| plain(&x))) else { continue }; let others: Vec<(String, String)> = saved_here().into_iter().filter(|(i, _)| *i != id && !aside.iter().any(|a| a.0 == *i)).collect(); if others.is_empty() { continue }
+    // Ignore its Wi-Fi boxes for a while (wpa_supplicant forgets this when it restarts, and never saves it).
+    let mut boxes: Vec<String> = g("bssid=").into_iter().collect(); for l in wpa("SCAN_RESULTS").unwrap_or_default().lines().skip(1) { let f: Vec<&str> = l.splitn(5, '\t').collect(); if f.len() == 5 && plain(f[4]) == name { boxes.push(f[0].to_string()) } }
+    for b in boxes { if !wpa(&format!("BSSID_IGNORE {b}")).map_or(false, |r| r.starts_with("OK")) { wpa(&format!("BLACKLIST {b}")); } }
+    aside.push((id, std::time::Instant::now())); wpa("REASSOCIATE"); *crate::net::NOTE.lock().unwrap() = Some(format!("“{name}” had no internet, so Wisp moved to another saved Wi-Fi in range."));
+    crate::ui::wake() } }).ok(); }
 
 // ------------------------------------------------------------ the Settings window
 #[derive(Clone, Copy, PartialEq)]

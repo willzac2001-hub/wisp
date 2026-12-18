@@ -121,6 +121,7 @@ impl Desktop {
         let a = files::away(); if a != self.away { self.away = a; self.warned = false; ch = true; if a { self.say("The Wisp stick was unplugged. You can carry on, but plug it back in to save.".into()) } else { settings::flush(false); self.refresh_home(); self.say("The Wisp stick is back. Saving works again.".into()) } }
         crate::nap::retry(); if self.btick == 3 && settings::num("drivers_boot").unwrap_or(1) == 1 && crate::full::version().is_some() && !files::away() && !(crate::nap::driver() && crate::sound::ready()) && crate::nap::DRIVER.load(std::sync::atomic::Ordering::Relaxed) == 0 { crate::nap::DRIVER.store(1, std::sync::atomic::Ordering::Relaxed) } if self.btick == 6 { if let Some(t) = crate::nap::failed() { self.say(t); ch = true } }
         { let n = settings::num("sleep_idle").unwrap_or(0) as u64; if n > 0 && self.last.elapsed().as_secs() > n * 60 && self.batt.map_or(false, |b| !b.1) && !crate::safe::playing() && !crate::pyapp::busy() { self.last = Instant::now(); crate::nap::ask(crate::nap::Why::Idle) } }
+        if let Some(t) = crate::net::NOTE.lock().unwrap().take() { self.say(t); ch = true }
         if let Some(t) = crate::net::watch::alarm() { self.say(t); ch = true }
         for i in (0..self.wins.len()).rev() { self.guard(i, |w, cx| w.background(cx)); }
         // the desktop has been up a little while, so this version starts properly
