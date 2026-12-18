@@ -11,7 +11,8 @@ mkdir -p $O/drv/tools; for p in e2fsprogs e2fsprogs-libs libcom_err libblkid lib
 cp -P $A/alsa-utils/usr/bin/amixer $A/alsa-utils/usr/bin/aplay $A/alsa-lib/usr/lib/libasound.so* $O/drv/tools/; cp -r $A/alsa-lib/usr/share/alsa $O/drv/tools/alsa   # sound controls without the full browser open
 python3 -c "import math,struct,wave;w=wave.open('$O/drv/tools/chime.wav','wb');w.setparams((1,2,44100,0,'NONE',''));w.writeframes(b''.join(struct.pack('<h',int(9000*math.exp(-t/44100*3)*(math.sin(2*math.pi*660*t/44100)+.6*math.sin(2*math.pi*990*t/44100)*(t>6000)))) for t in range(44100)))"
 cp dl/x/wl-clipboard/usr/bin/wl-copy dl/x/wl-clipboard/usr/bin/wl-paste $O/drv/tools/   # Debian's, run inside the full browser to share the clipboard
-cc -O2 -s -o $O/drv/tools/gputest src/gpu/gputest.c -ldl -lm   # the graphics test, which runs inside the full browser's pack
+cc -O2 -s -o $O/drv/tools/gputest src/gpu/gputest.c -ldl -lm
+cc -O2 -s -o $O/drv/tools/wispbench src/gpu/bench.c -ldl -lm -lpthread   # the stress test, which also runs inside the pack   # the graphics test, which runs inside the full browser's pack
 for p in cryptsetup cryptsetup-libs device-mapper-libs json-c popt; do find $A/$p \( -name cryptsetup -o -name "lib*.so*" \) ! -type d -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/cryptsetup ]   # for the encrypted safe
 for p in ntfs-3g-progs ntfs-3g-libs dosfstools; do find $A/$p \( -name ntfsfix -o -name fsck.fat -o -name "libntfs-3g.so*" \) -exec cp -P {} $O/drv/tools/ \;; done; [ -x $O/drv/tools/ntfsfix ] && [ -x $O/drv/tools/fsck.fat ]   # for Rescue a PC
 # Bluetooth and Wisp's own Wi-Fi network: BlueZ, D-Bus, BlueALSA and hostapd from Alpine, with what they need (dl/bt.txt)

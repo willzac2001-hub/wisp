@@ -112,7 +112,20 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
-## 0.17.2: copy and paste with the full browser (18 December)
+## 0.18.0: stress test (18 December)
+- Performance gets a fourth tab, Stress test (also `wisp stress quick|full [seconds]` in a terminal). Quick takes about 2 minutes, full about 7.
+- src/gpu/bench.c, run inside the full browser's pack by `full bench`, so it has the real graphics driver:
+  - processor: hashing, physics and sorting, on one core and then on all of them;
+  - memory: copying on every core, and the wait for one random read;
+  - graphics at 1080p: 500 lit shapes, 7 million triangles, 32 see-through layers; a landscape worked out pixel by pixel at 720p, 1080p, 1440p and 4K;
+  - a game test: physics on every core and drawing, every picture;
+  - a long run with everything flat out, to see how much it slows down as it heats up.
+- Records clock speed, temperature, chip power (RAPL, Intel and AMD) and battery draw every second. Battery figures only count when it is discharging, since while charging they are the charger.
+- Saves "Wisp stress test <date> <PC>.txt" (to read) and ".json" (everything) in Documents.
+- Scores: processor 1000 = Wisp's build PC; graphics 1000 = 60 fps at 1080p.
+- Written in plain C with the sensors and OpenGL kept apart, so it can be built for Windows later and the same PC compared.
+
+ copy and paste with the full browser (18 December)
 - Wisp's clipboard goes into the full browser (and apps open beside it) each time it is shown, and the browser's comes back when you return with Super+Tab or the bar.
 - Uses Debian's wl-copy and wl-paste (wl-clipboard 2.2.1), kept in drivers.sfs and run inside the browser's space as the wisp user, so the full browser pack does not need rebuilding.
 - Text only. Tested in a virtual PC both ways (Wisp search box to Chromium's address bar and back).

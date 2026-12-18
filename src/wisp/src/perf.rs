@@ -74,13 +74,13 @@ pub fn cli(only: &[String]) -> i32 { let mut r = Results::new(); let all = only.
     if all { println!("\nScore {}   (1000 = the machine Wisp was built on)", score(&r)); match save(&r, boot_secs()) { Ok(()) => println!("Added to Documents/Wisp speed tests.csv"), Err(e) => println!("Couldn't save: {e}") } } 0 }
 
 // ------------------------------------------------------------ the window
-#[derive(Clone, Copy, PartialEq)] enum Act { Tab(u8), Run, Open }
+#[derive(Clone, Copy, PartialEq)] enum Act { Tab(u8), Run, Open, Stress(u8), StopStress, OpenStress }
 #[derive(Default)] struct Job { now: Option<usize>, got: Results, err: Vec<String>, done: bool }
-pub struct Perf { hits: Hits<Act>, tab: u8, last: Option<Instant>, c0: (u64, u64), n0: (u64, u64), d0: (u64, u64), g: [VecDeque<f32>; 4], net: (f32, f32), disk: (f32, f32), temp: Option<f32>, ghz: Option<f32>, pt: HashMap<i32, u64>, procs: Vec<(String, f32, u64)>, job: Arc<Mutex<Job>>, stop: Arc<AtomicBool>, running: bool, frames: Option<(Instant, u32)>, res: Option<Results>, hist: Vec<(String, String, u32)>, msg: String, pc: crate::system::Page }
+pub struct Perf { hits: Hits<Act>, tab: u8, last: Option<Instant>, c0: (u64, u64), n0: (u64, u64), d0: (u64, u64), g: [VecDeque<f32>; 4], net: (f32, f32), disk: (f32, f32), temp: Option<f32>, ghz: Option<f32>, pt: HashMap<i32, u64>, procs: Vec<(String, f32, u64)>, job: Arc<Mutex<Job>>, stop: Arc<AtomicBool>, running: bool, frames: Option<(Instant, u32)>, res: Option<Results>, hist: Vec<(String, String, u32)>, msg: String, pc: crate::system::Page, stress: Arc<Mutex<Stress>> }
 /// Which tab to show next, for a window that may already be open.
 pub static GO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
 impl Perf {
-    pub fn new(tab: u8) -> Perf { let mut p = Perf { hits: Hits::default(), tab, last: None, c0: cpu(), n0: net(), d0: disk(), g: Default::default(), net: (0., 0.), disk: (0., 0.), temp: None, ghz: None, pt: HashMap::new(), procs: vec![], job: Default::default(), stop: Default::default(), running: false, frames: None, res: None, hist: history(), msg: String::new(), pc: Default::default() }; p.sample(); p }
+    pub fn new(tab: u8) -> Perf { let mut p = Perf { hits: Hits::default(), tab, last: None, c0: cpu(), n0: net(), d0: disk(), g: Default::default(), net: (0., 0.), disk: (0., 0.), temp: None, ghz: None, pt: HashMap::new(), procs: vec![], job: Default::default(), stop: Default::default(), running: false, frames: None, res: None, hist: history(), msg: String::new(), pc: Default::default(), stress: STRESS.clone() }; p.sample(); p }
     fn sample(&mut self) -> bool {
         let dt = match self.last { Some(t) if t.elapsed().as_millis() < 900 => return false, Some(t) => t.elapsed().as_secs_f32(), None => 0.0 }; self.last = Some(Instant::now());
         let (c, n, d) = (cpu(), net(), disk()); let tot = c.1.saturating_sub(self.c0.1); let per = |a: u64, b: u64| if dt > 0.0 { a.saturating_sub(b) as f32 / dt } else { 0.0 };
@@ -101,15 +101,76 @@ impl Perf {
     }
 }
 impl Drop for Perf { fn drop(&mut self) { self.stop.store(true, Relaxed) } }
+impl Perf {
+    fn draw_stress(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
+        let st = self.stress.lock().unwrap(); let (left, mut y, w) = (a.x, a.y, a.w); let f = ui(13.0);
+        if st.running {
+            let bar = Rect::new(left, y + s(12), (w - s(140)).max(s(100)), s(10)); c.round(bar, s(5), col::line()); c.round(Rect::new(bar.x, bar.y, (bar.w as u32 * st.pct.min(100) / 100) as i32, bar.h), s(5), col::acc());
+            let b = Rect::new(bar.x + bar.w + s(16), y, s(110), s(36)); button(c, cx, b, "Stop", false); self.hits.add(b, Act::StopStress);
+            let mins = st.started.map_or(0, |t| t.elapsed().as_secs()); c.text_fit(left as f32, (y + s(46)) as f32, &format!("{}%   {}   ({}:{:02} so far. Leave the PC alone, plugged in if you can.)", st.pct, st.step, mins / 60, mins % 60), f, col::soft(), w as f32); y += s(66);
+        } else {
+            let b = Rect::new(left, y, s(170), s(38)); button(c, cx, b, "Quick test", true); self.hits.add(b, Act::Stress(0)); let b2 = Rect::new(left + s(182), y, s(170), s(38)); button(c, cx, b2, "Full test", false); self.hits.add(b2, Act::Stress(1));
+            c.text_fit((b2.x + b2.w + s(16)) as f32, mid(b, f), "Quick takes about 2 minutes, full about 7.", f, col::soft(), (w - b2.x + left - b2.w - s(16)).max(0) as f32); y += s(66);
+            for l in ["Works the processor, memory and graphics chip as hard as they go, then all of them together", "to see whether the PC slows down as it heats up. Results are saved to Documents as a report."] { c.text_fit(left as f32, y as f32, l, f, col::soft(), w as f32); y += s(20) }
+            if let Some(p) = &st.saved { y += s(6); let n = p.file_name().and_then(|n| n.to_str()).unwrap_or(""); let b = Rect::new(left, y, s(150), s(32)); button(c, cx, b, "Open the report", false); self.hits.add(b, Act::OpenStress); c.text_fit((b.x + b.w + s(12)) as f32, mid(b, f), &format!("Saved as Documents/{n}"), f, col::soft(), (w - b.w - s(12)) as f32); y += s(44) }
+            if !st.err.is_empty() { c.text_fit(left as f32, (y + s(4)) as f32, &st.err, f, col::bad(), w as f32); y += s(26) }
+            y += s(6);
+        }
+        // results on the left, the running notes on the right (or below on a narrow window)
+        let wide = w > s(820); let lw = if wide { w * 11 / 20 } else { w }; let rh = s(27); let mut yy = y;
+        for (i, (name, v, unit)) in st.rows.iter().enumerate() { if yy + rh > a.y + a.h { break } let r = Rect::new(left, yy, lw, rh); let sub = name.starts_with(' '); if !sub && i % 2 == 0 { c.round(r, s(5), col::panel()) } let ff = if name.starts_with("Processor score") || name.starts_with("Graphics score") { f.b() } else { f };
+            c.text_fit(r.x as f32 + sf(if sub { 24.0 } else { 10.0 }), mid(r, ff), name.trim(), ff, if sub { col::soft() } else { col::ink() }, (lw * 13 / 20) as f32); let e = c.text((r.x + lw * 13 / 20) as f32, mid(r, ff), v, ff.b(), col::ink()); c.text(e + sf(6.0), mid(r, ui(12.0)), unit, ui(12.0), col::soft()); yy += rh }
+        let (lx, mut ly, lww) = if wide { (left + lw + s(24), y, w - lw - s(24)) } else { (left, yy + s(12), w) }; let fm = Font::new(MONO, 12.0 * crate::ui::sf(1.0)); let lh = s(18); let room = ((a.y + a.h - ly) / lh).max(0) as usize;
+        for l in st.log.iter().skip(st.log.len().saturating_sub(room)) { c.text_fit(lx as f32, (ly + lh - s(4)) as f32, l, fm, col::soft(), lww as f32); ly += lh }
+    }
+}
+
+// ------------------------------------------------------------ stress test: src/gpu/bench.c, run inside the full browser's pack by `full bench`
+/// While it runs, the PC stays at full speed and doesn't go to sleep.
+pub static STRESSING: AtomicBool = AtomicBool::new(false);
+#[derive(Default)] pub struct Stress { pub running: bool, pub pct: u32, pub step: String, pub rows: Vec<(String, String, String)>, pub log: Vec<String>, pub saved: Option<std::path::PathBuf>, pub err: String, pid: i32, stopped: bool, started: Option<Instant> }
+static STRESS: std::sync::LazyLock<Arc<Mutex<Stress>>> = std::sync::LazyLock::new(Default::default);
+fn stress_start(mode: u8) { { let mut s = STRESS.lock().unwrap(); if s.running { return } *s = Stress { running: true, started: Some(Instant::now()), step: "Starting…".into(), ..Default::default() }; } STRESSING.store(true, Relaxed);
+    std::thread::spawn(move || { crate::power::test(true); let r = stress_run(if mode == 0 { "quick" } else { "full" }, None, |_| wake()); crate::power::test(false); STRESSING.store(false, Relaxed); let mut s = STRESS.lock().unwrap(); s.running = false; match r { Ok(p) => s.saved = Some(p), Err(e) => s.err = if s.stopped { "Stopped.".into() } else { e } } drop(s); wake() }); }
+fn stress_stop() { let mut s = STRESS.lock().unwrap(); if s.running && s.pid > 0 { s.stopped = true; unsafe { libc::kill(-s.pid, libc::SIGTERM); } } }
+fn safe_name(t: &str) -> String { t.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else if c == ':' { '-' } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ") }
+/// Runs the test, telling `each` about every line, and saves the report to Documents (a .txt to read and a .json with everything).
+pub fn stress_run(mode: &str, secs: Option<u32>, mut each: impl FnMut(&str)) -> Result<std::path::PathBuf, String> {
+    if crate::full::version().is_none() { return Err("The stress test needs the full browser installed, because the graphics drivers come with it.".into()) }
+    use std::io::BufRead; use std::os::unix::process::CommandExt; use std::process::Stdio;
+    let mut cmd = std::process::Command::new("/bin/full"); cmd.arg("bench").arg(mode); if let Some(s) = secs { cmd.arg(s.to_string()); }
+    let mut ch = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().map_err(|e| format!("The stress test couldn't start: {e}"))?; STRESS.lock().unwrap().pid = ch.id() as i32;
+    let mut it = std::io::BufReader::new(ch.stdout.take().unwrap()).lines(); let (mut json, mut text) = (None, Vec::<String>::new());
+    while let Some(Ok(l)) = it.next() { if l == "@json" { json = it.next().and_then(|x| x.ok()); continue }
+        { let mut s = STRESS.lock().unwrap(); let (k, rest) = l.split_once(' ').unwrap_or((&l, ""));
+          match k { "P" => { let (p, w) = rest.split_once(' ').unwrap_or((rest, "")); s.pct = p.parse().unwrap_or(s.pct); if !w.is_empty() { s.step = w.into() } }
+            "R" => { let (_key, r) = rest.split_once(' ').unwrap_or(("", rest)); let (v, r) = r.split_once(' ').unwrap_or((r, "")); let (unit, name) = r.split_once('|').unwrap_or(("", r)); let v = v.parse::<f64>().map_or(v.to_string(), num); text.push(format!("{:<46} {:>9} {}", name, v, unit)); s.rows.push((name.into(), v, unit.into())); }
+            "L" => { text.push(rest.into()); s.log.push(rest.into()); if s.log.len() > 400 { s.log.drain(..100); } } _ => {} } }
+        each(&l) }
+    let st = ch.wait().map_err(|e| e.to_string())?; let json = json.ok_or_else(|| if st.success() { "The stress test stopped without a result.".to_string() } else { format!("The stress test stopped early ({st}).") })?;
+    let dir = crate::files::places()[0].path.clone(); let name = safe_name(&format!("Wisp stress test {} {}", crate::clock::stamp(crate::clock::now()), pc_name()));
+    let head = format!("Wisp stress test, {} test, {}
+{}
+{}, {} threads
+Wisp {}
+
+", mode, crate::clock::stamp(crate::clock::now()), pc_name(), cpu_name(), cores(), env!("CARGO_PKG_VERSION"));
+    crate::files::write_safe(&dir.join(format!("{name}.json")), json.as_bytes())?; let t = dir.join(format!("{name}.txt")); crate::files::write_safe(&t, (head + &text.join("\r\n") + "\r\n").as_bytes())?; Ok(t) }
+/// `wisp stress [quick|full] [seconds of the long run]` in a terminal.
+pub fn stress_cli(a: &[String]) -> i32 { let mode = a.first().map_or("quick", |m| if m == "full" { "full" } else { "quick" }); let secs = a.get(1).and_then(|s| s.parse().ok());
+    println!("Wisp stress test ({mode}). Leave the PC alone; Ctrl+C stops it.\n"); let mut last = String::new();
+    match stress_run(mode, secs, |l| { use std::io::Write; let (k, r) = l.split_once(' ').unwrap_or((l, "")); match k { "P" => { let w = r.split_once(' ').map_or("", |x| x.1); if !w.is_empty() && w != last { last = w.into(); print!("\r\x1b[K... {w}"); let _ = std::io::stdout().flush(); } } "R" => { let (_, r) = r.split_once(' ').unwrap_or(("", r)); let (v, r) = r.split_once(' ').unwrap_or((r, "")); let (u, n) = r.split_once('|').unwrap_or(("", r)); println!("\r\x1b[K{:<46} {:>9} {}", n, v.parse::<f64>().map_or(v.to_string(), num), u) } "L" => println!("\r\x1b[K{r}"), _ => {} } }) {
+        Ok(p) => { println!("\nSaved to {}", p.display()); 0 } Err(e) => { eprintln!("\n{e}"); 1 } } }
 impl App for Perf {
     fn title(&self) -> String { "Performance".into() }
     fn icon(&self) -> Icon { Icon::Gauge }
     fn draw(&mut self, c: &mut Canvas, a: Rect, cx: &mut Cx) {
-        cx.cursor = Cursor::Arrow; self.hits.clear(); let go = GO.swap(255, Relaxed); if go < 3 { self.tab = go }
+        cx.cursor = Cursor::Arrow; self.hits.clear(); let go = GO.swap(255, Relaxed); if go < 4 { self.tab = go }
         // last part of the speed test: redraw the real screen as fast as it will go
         if let Some((t, n)) = self.frames { if t.elapsed().as_millis() < 1500 { scene(c, a, n as i32, sf(1.0)); let m = Rect::new(a.x + a.w / 2 - s(130), a.y + a.h / 2 - s(24), s(260), s(48)); c.round(m, s(24), col::bar()); let f = ui(15.0); let tx = "Measuring screen speed…"; c.text(m.x as f32 + (m.w as f32 - width(tx, f)) / 2.0, mid(m, f), tx, f, col::bar_txt()); self.frames = Some((t, n + 1)); wake(); return } self.frames = None; self.finish(n as f64 / t.elapsed().as_secs_f64()) }
-        c.fill(a, col::paper()); let pad = s(20); let mut x = a.x + pad; for (i, t) in [(2usize, "This PC"), (0, "Live"), (1, "Speed test")] { let f = ui(14.0); let w = width(t, f) as i32 + s(32); let r = Rect::new(x, a.y + s(14), w, s(34)); let on = self.tab == i as u8; c.boxed(r, s(17), s(1), if on { col::acc() } else { col::line() }, if on { col::acc_soft() } else if cx.over(r) { col::hover() } else { col::paper() }); c.text(r.x as f32 + sf(16.0), mid(r, f), t, f, col::ink()); self.hits.add(r, Act::Tab(i as u8)); x += w + s(8) }
+        c.fill(a, col::paper()); let pad = s(20); let mut x = a.x + pad; for (i, t) in [(2usize, "This PC"), (0, "Live"), (1, "Speed test"), (3, "Stress test")] { let f = ui(14.0); let w = width(t, f) as i32 + s(32); let r = Rect::new(x, a.y + s(14), w, s(34)); let on = self.tab == i as u8; c.boxed(r, s(17), s(1), if on { col::acc() } else { col::line() }, if on { col::acc_soft() } else if cx.over(r) { col::hover() } else { col::paper() }); c.text(r.x as f32 + sf(16.0), mid(r, f), t, f, col::ink()); self.hits.add(r, Act::Tab(i as u8)); x += w + s(8) }
         let y = a.y + s(62); let w = a.w - 2 * pad; let left = a.x + pad;
+        if self.tab == 3 { self.draw_stress(c, Rect::new(left, y, w, a.y + a.h - y - s(12)), cx); return }
         if self.tab == 2 { self.pc.draw(c, Rect::new(left, y, w, a.h - s(62)), cx, (self.g[0].back().copied().unwrap_or(0.0), self.ghz), mem()); return }
         if self.tab == 0 {
             let procs = a.h > s(520); let gh = ((a.h - s(62) - s(12) - if procs { s(196) } else { 0 }) / 2 - s(6)).min(s(230)); let gw = (w - s(12)) / 2; let m = mem(); let last = |i: usize| self.g[i].back().copied().unwrap_or(0.0); let mut sub = vec![]; if let Some(g) = self.ghz { sub.push(format!("{g:.1} GHz")) } if let Some(t) = self.temp { sub.push(format!("{t:.0} °C")) } if sub.is_empty() { sub.push(format!("{} cores", cores())) }
@@ -130,8 +191,8 @@ impl App for Perf {
     }
     fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
         if self.tab == 2 && !matches!(e, Event::Tick | Event::Key(_) | Event::KeyUp(_)) { let on_tab = match e { Event::Down { x, y, .. } | Event::Move { x, y, .. } => self.hits.at(x, y).is_some(), _ => false }; if !on_tab { return self.pc.event(&e, cx) } }
-        match e { Event::Tick => { if self.frames.is_some() { return true } let r = self.sample(); if self.running && self.job.lock().unwrap().done { self.job.lock().unwrap().done = false; self.frames = Some((Instant::now(), 0)); return true } r && self.tab != 1 || self.running || self.tab == 2 }
-            Event::Down { x, y, right: false, .. } => { match self.hits.at(x, y) { Some(Act::Tab(t)) => self.tab = t, Some(Act::Run) => self.start(), Some(Act::Open) => cx.cmds.push(Cmd::File(log_file())), None => {} } true } Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Key(k) => match k.code { key::TAB => { self.tab = match self.tab { 2 => 0, 0 => 1, _ => 2 }; true } key::ENTER if self.tab == 1 => { self.start(); true } _ => false }, _ => false }
+        match e { Event::Tick => { if self.frames.is_some() { return true } if self.tab == 3 && STRESS.lock().unwrap().running { self.sample(); return true } let r = self.sample(); if self.running && self.job.lock().unwrap().done { self.job.lock().unwrap().done = false; self.frames = Some((Instant::now(), 0)); return true } r && self.tab != 1 || self.running || self.tab == 2 }
+            Event::Down { x, y, right: false, .. } => { match self.hits.at(x, y) { Some(Act::Tab(t)) => self.tab = t, Some(Act::Run) => self.start(), Some(Act::Open) => cx.cmds.push(Cmd::File(log_file())), Some(Act::Stress(m)) => stress_start(m), Some(Act::StopStress) => stress_stop(), Some(Act::OpenStress) => { if let Some(p) = STRESS.lock().unwrap().saved.clone() { cx.cmds.push(Cmd::File(p)) } } None => {} } true } Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Key(k) => match k.code { key::TAB => { self.tab = match self.tab { 2 => 0, 0 => 1, 1 => 3, _ => 2 }; true } key::ENTER if self.tab == 1 => { self.start(); true } _ => false }, _ => false }
     }
 }
 
