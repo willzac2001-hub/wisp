@@ -112,6 +112,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.18.2: stress test fixes, from the first real run on the HP (18 December)
+- Game test: the processor works out the next picture while the graphics chip draws this one, like a real game. Before, each waited for the other, so the Iris Xe idled at about 270 MHz and the result was too low.
+- Long run: shorter windows; "at the start" is the best of the first few seconds, since the HP drops from 3.9 to 2.0 GHz within 4 s.
+- Clock speed is the fastest core, not the average of all of them (a one-core test showed about 900 MHz).
+- Chip power: intel_rapl_msr is now in Wisp's own drivers (it wasn't in the full browser pack), loaded before the test.
+
 ## 0.18.1: tap and drag (18 December)
 - Touchpads: tap, then touch again within 0.3 s and slide, and the button stays held until the finger lifts, so windows and text can be dragged without pressing. Two quick taps still make a double click.
 - Settings > Mouse and touchpad: "Tap and drag" (on by default).
