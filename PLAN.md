@@ -112,6 +112,11 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.17.2: copy and paste with the full browser (18 December)
+- Wisp's clipboard goes into the full browser (and apps open beside it) each time it is shown, and the browser's comes back when you return with Super+Tab or the bar.
+- Uses Debian's wl-copy and wl-paste (wl-clipboard 2.2.1), kept in drivers.sfs and run inside the browser's space as the wisp user, so the full browser pack does not need rebuilding.
+- Text only. Tested in a virtual PC both ways (Wisp search box to Chromium's address bar and back).
+
 ## 0.17.1: Wi-Fi with no internet (Will at work, 18 December)
 - Cause: the HP joined a saved work Wi-Fi (gave out 1.1.1.1 as its name server) instead of his phone; a quick switch also kept the old address because /bin/network only notices the carrier dropping
 - [x] settings::watch: new network name → /run/card.X reset so DHCP runs again; no internet for ~50 s with another saved network in range → BSSID_IGNORE for 10 min and REASSOCIATE; last picked network gets the highest priority. Tested with three hwsim radios

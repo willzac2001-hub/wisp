@@ -88,6 +88,12 @@ fn den() -> &'static str { if Path::new("/ram/home").exists() { "/ram/home" } el
 /// Open one of the two pipes shared with the browser's side. Nothing else is accepted in its place.
 fn pipe(name: &str, flags: i32) -> Option<std::fs::File> { use std::os::unix::fs::{FileTypeExt, OpenOptionsExt}; let f = std::fs::OpenOptions::new().read(flags == 0).write(flags != 0).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(format!("{}/{name}", den())).ok()?; f.metadata().ok()?.file_type().is_fifo().then_some(f) }
 /// Ask the open browser to do something: "open ADDRESS", "volume 40" or "quit".
+/// Copy and paste between Wisp and the full browser (and apps open beside it): Wisp's clipboard goes in when the browser is shown,
+/// and the browser's comes back when you return to Wisp.
+pub fn clip_in(t: String) { if t.is_empty() { return } std::thread::spawn(move || { use std::os::unix::fs::OpenOptionsExt;
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open("/run/wisp-clip") { let _ = f.write_all(t.as_bytes()); } else { return }
+    for _ in 0..60 { if script(&["clip", "in"]) == 0 { break } std::thread::sleep(std::time::Duration::from_millis(500)) } let _ = std::fs::remove_file("/run/wisp-clip"); }); }
+pub fn clip_out() -> Option<String> { let _ = std::fs::remove_file("/run/wisp-clip-out"); if script(&["clip", "out"]) != 0 { return None } let t = std::fs::read_to_string("/run/wisp-clip-out").ok()?; let _ = std::fs::remove_file("/run/wisp-clip-out"); (!t.is_empty()).then_some(t) }
 pub fn tell(m: &str) -> bool { pipe(".wisp-in", 1).map_or(false, |mut f| f.write_all(format!("{}\n", m.replace('\n', " ")).as_bytes()).is_ok()) }
 /// What the bar at the bottom of the full browser shows, one thing a line: Wi-Fi, battery, clock. It's kept in memory, where
 /// the browser's side can read it but not change it.

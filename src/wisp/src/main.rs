@@ -103,13 +103,14 @@ fn run() -> i32 {
             if open.is_some() { if let Some(w) = url.strip_prefix("app:").and_then(packs::site) { full::tell(&format!("web {w}")); } else if let Some(a) = url.strip_prefix("app:") { if full::script(&["app", a]) != 0 { d.say("That couldn't be opened beside the full browser. Close the browser and try again.".into()); redraw = true; continue } full::tell(&format!("app {a}")); } else if url == "browser" { full::tell("browser"); } else if !url.is_empty() { full::tell(&format!("open {}", full::clean(&url))); } }
             full::note(&url); drop(scr); drop(inp); let back = open.is_some(); screen_no(2); if back { input::nudge() } power::hold(true);
             if !back { let (tx, rx) = std::sync::mpsc::channel(); std::thread::spawn(move || { let m = full::session(&url); let _ = tx.send(m); wake() }); open = Some(rx) }
+            full::clip_in(d.cx.clip.clone());
             let mut flip = full::Flip::default(); let mut watch = safe::Watch::new(); let mut tell = night::Tell::new(); let (mut seen, mut due, mut go) = (String::new(), Instant::now(), String::new()); let m = loop {
                 if Instant::now() >= due { full::status(&mut seen); tell.tick(); due = Instant::now() + Duration::from_secs(1) }
                 match open.as_ref().unwrap().recv_timeout(Duration::from_millis(50)) { Ok(m) => { open = None; screen_no(1); break m } Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => { open = None; screen_no(1); break Some("The full browser stopped unexpectedly.".into()) } _ => {} }
                 if safe::has_password() && (watch.locked() || watch.left()) && screen_no(1) { go = "lock".into(); break None }
                 if nap::DRIVER.load(Relaxed) == 1 { nap::DRIVER.store(2, Relaxed) }
                 if let Some(w) = nap::take() { if nap::decide(w) == nap::Do::Sleep { if safe::has_password() { if screen_no(1) { nap::ask(w); break None } } else { if ram::unsaved() && !files::away() { let _ = ram::save(); } if let Err(e) = nap::sleep(w) { d.say(format!("This PC couldn't go to sleep: {e}.")) } } } }
-                if let Some(w) = flip.pressed() { if screen_no(1) { go = w; break None } }
+                if let Some(w) = flip.pressed() { if let Some(t) = full::clip_out() { d.cx.clip = t } if screen_no(1) { go = w; break None } }
             }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
             if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), "lock" => d.lock_now(), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue

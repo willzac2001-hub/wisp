@@ -13,7 +13,7 @@ for p in open('packages.txt').read().split('\n\n'):
     d=dict(re.findall(r'^([\w-]+): (.*)$',p,re.M))
     if 'Package' in d: pk[d['Package']]=d
 k=pk['linux-image-amd64']['Depends'].split()[0]
-for n in [k]+'shim-signed shim-helpers-amd64-signed grub-efi-amd64-signed grub-pc-bin grub-efi-ia32-bin firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-brcm80211'.split():
+for n in [k]+'shim-signed shim-helpers-amd64-signed grub-efi-amd64-signed grub-pc-bin grub-efi-ia32-bin firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek firmware-brcm80211 wl-clipboard'.split():
     f=n+'.deb'; subprocess.check_call(['curl','-sS','-o',f,'https://deb.debian.org/debian/'+pk[n]['Filename']])
     assert subprocess.check_output(['sha256sum',f]).split()[0].decode()==pk[n]['SHA256'],'damaged download: '+n
     subprocess.check_call(['dpkg-deb','-x',f,'x/'+n]); print(n,pk[n]['Version'])

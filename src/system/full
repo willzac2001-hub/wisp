@@ -28,6 +28,11 @@ case $1 in
       echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; r=0
     else unset LD_LIBRARY_PATH; inside /full /usr/bin/env LANG=C.UTF-8 timeout 40 /run/gputest 4 > /run/gputest; r=$?; fi
     [ -n "$mine" ] && umount -l /full; [ -n "$own" ] && "$0" leave; exit $r;;
+  clip) # clip in|out: Wisp's clipboard into the full browser's, or the other way
+    p=$(pidof sway); p=${p%% *}; [ -n "$p" ] || exit 1; q=/proc/$p/root/run/wisp; [ -x $q/wl-copy ] || cp /drv/tools/wl-copy /drv/tools/wl-paste $q/ || exit 1; unset LD_LIBRARY_PATH
+    w=$(ls /proc/$p/root/run/user/1000/ 2>/dev/null | grep -m1 '^wayland-[0-9]*$'); [ -n "$w" ] || exit 1
+    run() { nsenter -t $p -m -r -S 1000 -G 1000 /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w HOME=/home/wisp "$@"; }
+    if [ "$2" = in ]; then run /run/wisp/wl-copy < /run/wisp-clip; else run timeout 5 /run/wisp/wl-paste -n -t text > /run/wisp-clip-out; fi; exit $?;;
   app) # give the open screen another app to run
     p=$(pidof sway); p=${p%% *}; [ -n "$p" ] || exit 1; mountpoint -q /proc/$p/root/run/app/$2 && exit 0; for a in /ram $DATA /usb/wisp; do [ -f "$a/apps/$2.sfs" ] && break; done
     l=$(losetup -f); losetup -r $l "$a/apps/$2.sfs" || exit 1; unset LD_LIBRARY_PATH; q=/proc/$p/root/run; mkdir -p $q/app/$2; cp /bin/busybox $q/wisp/busybox; nsenter -t $p -m -r /run/wisp/busybox mount -t squashfs -o ro,nosuid,nodev $l /run/app/$2; r=$?; rm -f $q/wisp/busybox; losetup -d $l; exit $r;;
