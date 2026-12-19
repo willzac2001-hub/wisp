@@ -11,10 +11,16 @@ pub fn parse(cards: &str, pcm: &str) -> Vec<Out> {
         Some(Out { card: c, dev: d, bt: None, name: if hdmi { format!("TV or screen ({})", id.replace(" 0", "").trim()) } else if usb { format!("USB: {card}") } else { "Speakers and headphones".into() } }) }).collect();
     // Number the ones with the same name.
     for i in 0..v.len() { let n = v.iter().filter(|o| o.name == v[i].name).count(); if n > 1 { let k = v[..i].iter().filter(|o| o.name == v[i].name || o.name.starts_with(&format!("{} ", v[i].name))).count(); v[i].name = format!("{} {}", v[i].name, k + 1) } } v }
-pub fn outs() -> Vec<Out> { let mut v = parse(&std::fs::read_to_string("/proc/asound/cards").unwrap_or_default(), &std::fs::read_to_string("/proc/asound/pcm").unwrap_or_default()); for d in crate::bt::speakers() { v.push(Out { card: 0, dev: 0, name: format!("Bluetooth: {}", d.label()), bt: Some(d.mac) }) } v }
+/// Is a screen plugged into this HDMI/DisplayPort output? None if the card doesn't say.
+fn jack(card: u32, dev: u32) -> Option<bool> { let o = tool("amixer", &["-c", &card.to_string(), "cget", &format!("iface=CARD,name='HDMI/DP,pcm={dev} Jack'")]).output().ok()?; let s = String::from_utf8_lossy(&o.stdout); if s.contains(": values=on") { Some(true) } else if s.contains(": values=off") { Some(false) } else { None } }
+/// A screen's sound starts switched off (the "IEC958" switches), and nothing else turns it on. Each output has one.
+pub fn screen_sound_on(card: u32) { for i in 0..8 { let _ = tool("amixer", &["-q", "-c", &card.to_string(), "set", &format!("IEC958,{i}"), "unmute"]).status(); } }
+static OUTS: Mutex<Option<(Instant, Vec<Out>)>> = Mutex::new(None);
+pub fn outs() -> Vec<Out> { if let Some((t, v)) = &*OUTS.lock().unwrap() { if t.elapsed() < Duration::from_secs(3) { return v.clone() } } let v = outs_now(); *OUTS.lock().unwrap() = Some((Instant::now(), v.clone())); v }
+fn outs_now() -> Vec<Out> { let mut v = parse(&std::fs::read_to_string("/proc/asound/cards").unwrap_or_default(), &std::fs::read_to_string("/proc/asound/pcm").unwrap_or_default()); v.retain_mut(|o| { if !o.name.starts_with("TV") { return true } match jack(o.card, o.dev) { Some(false) => false, Some(true) => { o.name = o.name.replace("TV or screen", "Your screen"); o.name = format!("{} – plugged in", o.name); true } None => true } }); for d in crate::bt::speakers() { v.push(Out { card: 0, dev: 0, name: format!("Bluetooth: {}", d.label()), bt: Some(d.mac) }) } v }
 pub fn ready() -> bool { !outs().is_empty() && std::path::Path::new("/drv/tools/amixer").exists() }
 /// The one chosen in Settings, or else the built-in speakers.
-pub fn chosen() -> Option<Out> { let v = outs(); let want = crate::settings::get("sound_out").unwrap_or_default(); v.iter().find(|o| o.key() == want).or(v.iter().find(|o| !o.name.starts_with("TV"))).or(v.first()).cloned() }
+pub fn chosen() -> Option<Out> { let v = outs(); let want = crate::settings::get("sound_out").unwrap_or_default(); v.iter().find(|o| o.key() == want).or(v.iter().find(|o| !o.name.starts_with("TV") && !o.name.starts_with("Your screen"))).or(v.first()).cloned() }
 /// Only set when it isn't the usual choice, for the full browser.
 pub fn picked() -> String { let want = crate::settings::get("sound_out").unwrap_or_default(); let Some(o) = outs().into_iter().find(|o| o.key() == want) else { return String::new() }; match &o.bt { None => o.key(), Some(m) => relay(m).map(|c| format!("{c},0")).unwrap_or_default() } }
 static RELAY: Mutex<Option<(String, std::process::Child)>> = Mutex::new(None);
@@ -33,7 +39,7 @@ fn bt_tool(t: &str, a: &[&str]) -> std::process::Command { let mut c = tool(t, a
 fn controls(o: &Out) -> Vec<(Vec<String>, String)> { match &o.bt { None => CONTROLS.iter().map(|m| (vec!["-c".to_string(), o.card.to_string()], m.to_string())).collect(), Some(m) => { let d = vec!["-D".to_string(), format!("bluealsa:DEV={m}")]; let out = bt_tool("amixer", &["-D", &format!("bluealsa:DEV={m}"), "scontrols"]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default(); out.lines().filter_map(|l| l.split('\'').nth(1)).filter(|n| n.contains("A2DP")).map(|n| (d.clone(), n.to_string())).collect() } } }
 pub fn set_volume(v: i64) { let Some(o) = chosen() else { return }; let p = format!("{}%", v.clamp(0, 100)); for (dv, m) in controls(&o) { let mut a: Vec<&str> = dv.iter().map(|s| s.as_str()).collect(); a.extend(["-q", "set", m.as_str(), &p, if v == 0 { "mute" } else { "unmute" }]); if bt_tool("amixer", &a).status().map_or(false, |s| s.success()) && (m == "Master" || o.bt.is_some()) { break } } *SEEN.lock().unwrap() = Some((Instant::now(), Some(v.clamp(0, 100)))); crate::settings::put("volume", &v.clamp(0, 100).to_string()) }
 /// Linux starts sound cards muted: put back the volume from last time.
-pub fn restore() { if ready() { set_volume(crate::settings::num("volume").unwrap_or(60)) } }
+pub fn restore() { let mut seen = vec![]; for o in outs() { if o.bt.is_none() && (o.name.starts_with("TV") || o.name.starts_with("Your screen")) && !seen.contains(&o.card) { seen.push(o.card); screen_sound_on(o.card) } } if ready() { set_volume(crate::settings::num("volume").unwrap_or(60)) } }
 pub fn is_bt() -> bool { chosen().map_or(false, |o| o.bt.is_some()) }
 /// Wisp's own sounds (src/system/sfx.py): "start", "off", "note", "plug", "unplug", "error". Quiet when they're switched off,
 /// the volume is at zero, or there's no sound card yet.

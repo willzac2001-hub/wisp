@@ -112,6 +112,11 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.7: screen sound, stripes after the browser (19 December)
+- RTX 4060 now drives the screen (DP-1). No sound on any output: HDMI/DP codecs have no volume control and their IEC958 Playback Switches start off; nothing turned them on. sound::restore() unmutes IEC958,0..7 on every card with a screen output. Outputs list reads the "HDMI/DP,pcm=N Jack" control and hides unplugged ones; plugged ones are "Your screen (…) – plugged in". outs() cached 3 s (amixer per output). Default still prefers speakers.
+- Back from the browser, the picture was striped (photo): the dumb buffer was being read as tiled. drm.rs now adds the framebuffer with ADDFB2 + DRM_FORMAT_MOD_LINEAR (falls back to ADDFB) and switches off overlay planes (SETPLANE fb 0) before SETCRTC. Not tested on NVIDIA here.
+- Steam doesn't launch: no log yet; the report now has /tmp/flatpak.log and the sound switches.
+
 ## 0.20.6: full browser at Wisp's size (19 December)
 - The RTX 4060 works now (Will is in the full browser at 4K), but sway ran at scale 1, so everything was tiny. Wisp passes its own scale (WISP_SCALE, e.g. 2.00 on a 4K screen) and sway.conf sets `output * scale`; Chromium follows sway. Pack REV 9.
 

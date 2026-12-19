@@ -1,1 +1,3 @@
-The full browser is now the same size as Wisp itself (Settings → Screen and power → Size), so on a 4K screen it isn't all tiny. Update the full browser after updating Wisp.
+Sound through a screen (HDMI or DisplayPort): Wisp now switches it on (it starts switched off), and only lists the screen outputs that actually have a screen plugged in, marked 'plugged in'.
+Coming back from the full browser on NVIDIA cards no longer shows a striped, scrambled picture.
+The hardware report now includes the Flathub apps log and the sound switches.

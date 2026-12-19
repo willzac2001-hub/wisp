@@ -11,6 +11,9 @@ impl Default for Mode { fn default() -> Mode { unsafe { std::mem::zeroed() } } }
 #[repr(C)] #[derive(Default)] struct Dumb { h: u32, w: u32, bpp: u32, flags: u32, handle: u32, pitch: u32, size: u64 }
 #[repr(C)] #[derive(Default)] struct Map { handle: u32, pad: u32, at: u64 }
 #[repr(C)] #[derive(Default)] struct Fb { id: u32, w: u32, h: u32, pitch: u32, bpp: u32, depth: u32, handle: u32 }
+#[repr(C)] #[derive(Default)] struct Fb2 { id: u32, w: u32, h: u32, fmt: u32, flags: u32, handles: [u32; 4], pitches: [u32; 4], offsets: [u32; 4], mods: [u64; 4] }
+#[repr(C)] #[derive(Default)] struct PlaneRes { ids: u64, n: u32, pad: u32 }
+#[repr(C)] #[derive(Default)] struct SetPlane { plane: u32, crtc: u32, fb: u32, flags: u32, x: i32, y: i32, w: u32, h: u32, sx: u32, sy: u32, sh: u32, sw: u32 }
 #[repr(C)] #[derive(Default)] struct Dirty { fb: u32, flags: u32, color: u32, n: u32, clips: u64 }
 /// Ask the driver something. The number holds the size of what's passed, as Linux expects.
 fn ask<T>(fd: i32, no: u32, t: &mut T) -> bool { let r = 3u64 << 30 | (std::mem::size_of::<T>() as u64) << 16 | 0x64 << 8 | no as u64; for _ in 0..20 { if unsafe { libc::ioctl(fd, r as _, t as *mut T) } == 0 { return true } let e = std::io::Error::last_os_error().raw_os_error(); if e != Some(libc::EINTR) && e != Some(libc::EAGAIN) { return false } } false }
@@ -33,7 +36,13 @@ impl Drm {
             let mut crtc = 0; let mut mode = *modes.iter().find(|m| m.kind & 8 != 0).unwrap_or(&modes[0]); let mut e = Enc { id: now, ..Default::default() }; if now != 0 && ask(fd, 0xA6, &mut e) && e.crtc != 0 && !used.contains(&e.crtc) { crtc = e.crtc; let mut k = Crtc { id: crtc, ..Default::default() }; if ask(fd, 0xA1, &mut k) && k.valid != 0 && k.mode.w > 0 { mode = k.mode } }
             if crtc == 0 { for en in es { let mut e = Enc { id: en, ..Default::default() }; if !ask(fd, 0xA6, &mut e) { continue } if let Some((_, k)) = crtcs.iter().enumerate().find(|(i, k)| e.can >> i & 1 == 1 && !used.contains(k)) { crtc = *k; break } } } if crtc == 0 { continue } used.push(crtc); screens.push((id, crtc, mode, matches!(c.kind, 7 | 14 | 15 | 16), modes)) }
         screens.sort_by_key(|s| !s.3); let main = screens.first()?.2; let (w, h) = (main.w as u32, main.h as u32);
-        let mut d = Dumb { w, h, bpp: 32, ..Default::default() }; if !ask(fd, 0xB2, &mut d) { return None } let mut f = Fb { w, h, pitch: d.pitch, bpp: 32, depth: 24, handle: d.handle, ..Default::default() }; let mut m = Map { handle: d.handle, ..Default::default() }; if !ask(fd, 0xAE, &mut f) || !ask(fd, 0xB3, &mut m) { return None }
+        let mut d = Dumb { w, h, bpp: 32, ..Default::default() }; if !ask(fd, 0xB2, &mut d) { return None } // Say plainly that the picture is a simple grid of pixels (linear). Without that, a driver can keep reading it in
+        // the tiled layout the browser's window manager left behind, which shows up as stripes (NVIDIA cards did this).
+        let mut f2 = Fb2 { w, h, fmt: 0x34325258, flags: 2, ..Default::default() }; f2.handles[0] = d.handle; f2.pitches[0] = d.pitch;
+        let mut f = Fb { w, h, pitch: d.pitch, bpp: 32, depth: 24, handle: d.handle, ..Default::default() }; if ask(fd, 0xB8, &mut f2) { f.id = f2.id } else if !ask(fd, 0xAE, &mut f) { return None }
+        let mut m = Map { handle: d.handle, ..Default::default() }; if !ask(fd, 0xB3, &mut m) { return None }
+        // and switch off any extra layers the window manager put on top (a video or a window shown directly)
+        let mut pr = PlaneRes::default(); if ask(fd, 0xB5, &mut pr) && pr.n > 0 && pr.n < 64 { let mut ids = vec![0u32; pr.n as usize]; pr.ids = ids.as_mut_ptr() as u64; if ask(fd, 0xB5, &mut pr) { for p in ids.iter().take(pr.n as usize) { let mut sp = SetPlane { plane: *p, ..Default::default() }; ask(fd, 0xB7, &mut sp); } } }
         let mem = libc::mmap(std::ptr::null_mut(), d.size as usize, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, m.at as _); if mem == libc::MAP_FAILED { return None }
         let mut shown = false; for (i, (id, crtc, mode, _, modes)) in screens.iter().enumerate() { let ids = [*id]; let fit = if i == 0 { Some(*mode) } else { modes.iter().find(|m| m.w as u32 == w && m.h as u32 == h).copied() }; let mut k = Crtc { id: *crtc, ..Default::default() }; if let Some(mode) = fit { k.conns = ids.as_ptr() as u64; k.n = 1; k.fb = f.id; k.valid = 1; k.mode = mode } let r = ask(fd, 0xA2, &mut k); if i == 0 { shown = r } }
         // The browser's own mouse pointer is a separate layer, which would otherwise stay stuck on the picture.
@@ -52,4 +61,4 @@ impl Drm {
 }
 impl Drop for Drm { fn drop(&mut self) { self.shout.m.lock().unwrap().1 = true; self.shout.c.notify_one(); if let Some(t) = self.t.take() { let _ = t.join(); } unsafe { let mut f = [self.fb, 0]; ask(self.fd, 0xD0, &mut f); /* leave the picture up until the next program draws */ libc::munmap(self.mem as *mut c_void, self.len); libc::ioctl(self.fd, 0x641f as _, 0); libc::close(self.fd); } let _ = std::fs::remove_file("/run/screen"); } }
 #[cfg(test)]
-mod tests { use super::*; use std::mem::size_of; #[test] fn drm_sizes_match_linux() { assert_eq!([size_of::<Mode>(), size_of::<Res>(), size_of::<Conn>(), size_of::<Enc>(), size_of::<Crtc>(), size_of::<Dumb>(), size_of::<Map>(), size_of::<Fb>(), size_of::<Dirty>()], [68, 64, 80, 20, 104, 32, 16, 28, 24]) } }
+mod tests { use super::*; use std::mem::size_of; #[test] fn drm_sizes_match_linux() { assert_eq!([size_of::<Mode>(), size_of::<Res>(), size_of::<Conn>(), size_of::<Enc>(), size_of::<Crtc>(), size_of::<Dumb>(), size_of::<Map>(), size_of::<Fb>(), size_of::<Dirty>(), size_of::<Fb2>(), size_of::<PlaneRes>(), size_of::<SetPlane>()], [68, 64, 80, 20, 104, 32, 16, 28, 24, 104, 16, 48]) } }
