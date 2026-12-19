@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.5: graphics card, again, and a live graph (19 December)
+- The second desktop report showed why 0.20.4 didn't help yet: start-up loaded nouveau from the old pack (no firmware), then the browser update arrived (pack 320 to 360 MB, so the firmware is in it), and when the browser started, nouveau was already loaded and had given up on the card, so modprobe did nothing. `full gpu` now asks the kernel to probe any graphics card with no driver again (/sys/bus/pci/drivers_probe) once the pack's firmware path is set. A plain restart should also have fixed it.
+- Performance → Live: a fifth graph for the main graphics card (boot_vga first). Busy from gpu_busy_percent (amdgpu) or rc6 residency (i915); nouveau doesn't report busy, so it shows clock/temp/power where the hwmon has them. "Off" with "no driver: the processor draws the screen" when no driver is bound. Three columns when the window is wide. Report gets a Graphics line.
+
 ## 0.20.4: NVIDIA RTX cards (19 December)
 - Will's desktop (Ryzen 5 5600, RTX 4060 = AD107): nouveau stopped with "failed to load nvidia/ad107/gsp/gsp-535.113.01.bin". Debian 13 moved NVIDIA's firmware out of firmware-misc-nonfree into firmware-nvidia-graphics, so the pack now includes that (trim.py still keeps only what nouveau asks for: the GSP firmware for Turing, Ampere and Ada, about 60 MB). REV 8, so Wisp offers the browser update.
 - Without the graphics driver the HDMI sound has no screen to send to, so this should also bring back sound through the monitor.

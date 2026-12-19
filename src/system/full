@@ -25,7 +25,9 @@ case $1 in
       mkdir -p /full; modprobe loop; mount -t squashfs -o loop,ro $P /full || exit 5; [ -d /full/usr/lib/modules/$(uname -r) ] || { umount /full; [ -n "$own" ] && "$0" leave; echo "no the full browser needs its update first" > /run/gputest; exit 4; }; mine=1; fi
     if [ "$1" = gpu ]; then
       old=$(cat /sys/module/firmware_class/parameters/path); oldm=$(cat /proc/sys/kernel/modprobe); echo /bin/full-modprobe > /proc/sys/kernel/modprobe; printf /full/usr/lib/firmware > /sys/module/firmware_class/parameters/path; unset LD_LIBRARY_PATH
-      for m in $(card); do inside /full /usr/sbin/modprobe -b "$m"; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep .2; done; sleep 1
+      for m in $(card); do inside /full /usr/sbin/modprobe -b "$m"; done
+      # a card whose driver gave up earlier (its firmware wasn't there yet, say before an update) gets another go now the firmware is
+      for d in /sys/bus/pci/devices/*; do case $(cat $d/class) in 0x03*) [ -e $d/driver ] || { echo "retry ${d##*/}"; echo ${d##*/} > /sys/bus/pci/drivers_probe; };; esac; done 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep .2; done; sleep 1
       for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do heard && break; sleep .2; done; heard && sleep 1   # sound cards that need their firmware take a moment
       echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; r=0
     elif [ "$1" = bench ]; then modprobe -q intel_rapl_msr 2>/dev/null; unset LD_LIBRARY_PATH   # how much power the chip uses, on Intel and AMD
