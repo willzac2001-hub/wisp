@@ -1,1 +1,1 @@
-Wisp can now install itself into empty space on the same drive its small partition is on (it was hidden before), for PCs started from a partition rather than a stick.
+Fixes installing the full browser and apps on a Wisp put beside Windows: it said this isn't a standard Wisp stick, because it tried to make space that was already there.

@@ -27,6 +27,8 @@ pub fn free(p: &Path) -> u64 { let mut s: libc::statvfs = unsafe { std::mem::zer
 /// with nothing but Wisp's one partition on it.
 pub fn make_space() -> Result<(), String> {
     if crate::host::folder() { return if script(&["space"]) == 0 && mounted() { Ok(()) } else { Err("Wisp's folder on this PC couldn't be opened".into()) } }
+    // Already there: an installed Wisp (beside Windows, or a whole drive) has its data partition from the start.
+    if script(&["space"]) == 0 && mounted() { return Ok(()) }
     let part = std::fs::read_to_string("/run/stick").unwrap_or_default().trim().to_string(); if part.is_empty() || files::away() { return Err("the Wisp stick isn't plugged in".into()) }
     let sys = std::fs::canonicalize(format!("/sys/class/block/{part}")).map_err(|e| e.to_string())?; let disk = sys.parent().and_then(|p| p.file_name()).ok_or("no disk")?.to_string_lossy().to_string(); if std::fs::read_to_string(sys.join("partition")).unwrap_or_default().trim() != "1" { return Err("this isn't a standard Wisp stick".into()) }
     let sectors: u64 = std::fs::read_to_string(format!("/sys/class/block/{disk}/size")).ok().and_then(|s| s.trim().parse().ok()).ok_or("can't tell how big the stick is")?;

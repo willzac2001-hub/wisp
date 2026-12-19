@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.3: full browser on a Wisp beside Windows (19 December)
+- make_space() expected Wisp on partition 1 of a stick, so installing the full browser said "this isn't a standard Wisp stick" on a Wisp beside Windows, whose data partition already exists. It now uses the data partition when there is one.
+
 ## 0.20.2: beside Windows from a partition on the same drive (19 December)
 - Rescue a PC showed nothing for the drive Wisp was running from, so Will's 2 TB USB disk (with Wisp's temporary 4 GB partition and 150 GB empty) never appeared. That drive is now shown when it has room, with "Put Wisp in the empty space"; Wisp's own small partition is left alone and can be deleted afterwards.
 
