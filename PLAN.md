@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.8: Flathub apps black screen (19 December)
+- Report: "mounting /run/flatpak … failed: No such file or directory". The desktop runs the full browser from memory (WISP_RAM), and in that mode `full run` never attached the extra space, so full-inner found no /data/flatpak and the app had nothing to open. Now `run` always calls space; full-inner makes the flatpak folder if it's missing and binds it; `leave` does nothing while /run/full.busy exists (so the home saver can't unmount, then e2fsck, a filesystem the browser still has); run unmounts at the end if mounted. `fp run` says so plainly if the browser has no apps folder.
+
 ## 0.20.7: screen sound, stripes after the browser (19 December)
 - RTX 4060 now drives the screen (DP-1). No sound on any output: HDMI/DP codecs have no volume control and their IEC958 Playback Switches start off; nothing turned them on. sound::restore() unmutes IEC958,0..7 on every card with a screen output. Outputs list reads the "HDMI/DP,pcm=N Jack" control and hides unplugged ones; plugged ones are "Your screen (…) – plugged in". outs() cached 3 s (amixer per output). Default still prefers speakers.
 - Back from the browser, the picture was striped (photo): the dumb buffer was being read as tiled. drm.rs now adds the framebuffer with ADDFB2 + DRM_FORMAT_MOD_LINEAR (falls back to ADDFB) and switches off overlay planes (SETPLANE fb 0) before SETCRTC. Not tested on NVIDIA here.

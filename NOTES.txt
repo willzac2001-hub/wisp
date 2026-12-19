@@ -1,3 +1,1 @@
-Sound through a screen (HDMI or DisplayPort): Wisp now switches it on (it starts switched off), and only lists the screen outputs that actually have a screen plugged in, marked 'plugged in'.
-Coming back from the full browser on NVIDIA cards no longer shows a striped, scrambled picture.
-The hardware report now includes the Flathub apps log and the sound switches.
+Flathub apps (Steam and the rest) open again when Wisp runs the full browser from memory: their folder wasn't attached then, so they opened to a black screen.

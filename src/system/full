@@ -55,6 +55,7 @@ case $1 in
     for d in $FL $H $H/.local $H/.local/share $H/.local/share/flatpak; do [ -d $d ] || { mkdir -p $d; chown 1000:1000 $d; }; done
     [ -s $FL/.machine-id ] || tr -d '-' < /proc/sys/kernel/random/uuid > $FL/.machine-id
     unset LD_LIBRARY_PATH; modprobe loop 2>/dev/null
+    [ -n "$p" ] && [ ! -d /proc/$p/root/run/flatpak ] && { echo "the full browser was opened before the apps had a place to live: close it and open the app again"; exit 7; }
     if [ -n "$p" ]; then   # inside the screen's own view of the disks, since its folders can't be borrowed from outside it
       q=/proc/$p/root; mountpoint -q $q/run/app/flatpak || "$0" app flatpak || exit 5; mkdir -p $q/run/wisp/fp; cp /bin/busybox $q/run/wisp/fp/busybox
       exec nsenter -t $p -m -r /run/wisp/fp/busybox unshare -m /run/wisp/fp/busybox sh -c 'b=/run/wisp/fp/busybox; A=/run/app/flatpak; $b mount --make-rprivate /; X=/tmp/fp.$$; $b mkdir -p $X; $b mount -t tmpfs -o mode=755 tmpfs $X || exit 1
@@ -71,16 +72,16 @@ case $1 in
       cp /etc/resolv.conf /etc/hosts $X/run/host/ 2>/dev/null; cp $FL/.machine-id $X/run/host/machine-id; cp /etc/localtime $X/run/host/localtime 2>/dev/null; chown 1000:1000 $X/run/user/1000; chmod 700 $X/run/user/1000
       [ -n "$p" ] && mount --bind /proc/$p/root/run/user/1000 $X/run/user/1000; mount --bind $H $X/home/wisp; mount --bind $FL $X/home/wisp/.local/share/flatpak
       w=$(ls $X/run/user/1000 2>/dev/null | grep -m1 "^wayland-[0-9]*$"); cd $X && mount --move . / && exec chroot . /usr/lib/wisp/become /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w TZ="$TZ" /usr/lib/wisp/start "$@"' sh "$S" "$p" "$H" "$FL" "$@";;
-  leave) [ -e /run/safe.open ] && exit 0; umount $DATA 2>/dev/null || umount -l $DATA; exit;;
+  leave) [ -e /run/safe.open ] && exit 0; [ -e /run/full.busy ] && exit 0; umount $DATA 2>/dev/null || umount -l $DATA; exit;;
   ram) mkdir -p /ram; mountpoint -q /ram || mount -t tmpfs -o size=75%,mode=755,nosuid,nodev tmpfs /ram; exit;;
   run)
-    R=; if [ -n "$WISP_RAM" ] && [ -f /ram/full.sfs ]; then R=1; else space; fi   # R: everything runs from memory
+    R=; if [ -n "$WISP_RAM" ] && [ -f /ram/full.sfs ]; then R=1; fi; space   # R: everything runs from memory (the extra space is still attached: Flathub apps live there)
     D=$DATA; [ -z "$R" ] && { mountpoint -q $DATA || { D=/tmp/fullhome; mkdir -p $D; }; }   # without extra space, nothing is kept
     [ -n "$R" ] && D=/ram; P=$D/full.sfs; A=; [ -n "$WISP_APP" ] && for a in $D /usb/wisp; do [ -f "$a/apps/$WISP_APP.sfs" ] && { A=$a/apps/$WISP_APP.sfs; break; }; done; [ -f $P ] || P=/usb/wisp/full.sfs; [ -f $P ] || exit 5
     mkdir -p /full; modprobe loop; mount -t squashfs -o loop,ro $P /full || exit 5
-    if [ ! -d /full/usr/lib/modules/$(uname -r) ]; then umount /full; exit 4; fi
+    if [ ! -d /full/usr/lib/modules/$(uname -r) ]; then umount /full; exit 4; fi; : > /run/full.busy
     old=$(cat /sys/module/firmware_class/parameters/path); oldm=$(cat /proc/sys/kernel/modprobe); echo /bin/full-modprobe > /proc/sys/kernel/modprobe; printf /full/usr/lib/firmware > /sys/module/firmware_class/parameters/path
     unset LD_LIBRARY_PATH; ( while [ -z "$R" ] && sleep 1; do [ -e /run/stick.gone ] && { echo "stick unplugged"; pkill -9 -u 1000; break; }; done ) & w=$!; unshare -m /bin/sh /bin/full-inner /full $D /usb/Documents $A; r=$?; kill $w; echo "result $r"; [ -z "$R" ] && [ -e /run/stick.gone ] && r=5
     pkill -9 -u 1000; sleep .3; for p in $(pgrep -x systemd-udevd) $(pgrep -x seatd); do kill $p; done
-    echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; sync; umount -l /full; [ -n "$R" ] || [ -e /run/safe.open ] || umount $DATA 2>/dev/null || umount -l $DATA; exit $r;;
+    echo "$oldm" > /proc/sys/kernel/modprobe; printf '%s' "$old" > /sys/module/firmware_class/parameters/path; sync; umount -l /full; rm -f /run/full.busy; [ -e /run/safe.open ] || ! mountpoint -q $DATA || umount $DATA 2>/dev/null || umount -l $DATA; exit $r;;
 esac
