@@ -1,1 +1,1 @@
-Fixes installing the full browser and apps on a Wisp put beside Windows: it said this isn't a standard Wisp stick, because it tried to make space that was already there.
+The full browser now brings the firmware that newer NVIDIA cards (RTX 20, 30 and 40 series) need, so their driver can start: proper screen size, 3D, and sound through HDMI. Update the full browser after updating Wisp.

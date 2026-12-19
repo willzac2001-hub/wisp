@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.4: NVIDIA RTX cards (19 December)
+- Will's desktop (Ryzen 5 5600, RTX 4060 = AD107): nouveau stopped with "failed to load nvidia/ad107/gsp/gsp-535.113.01.bin". Debian 13 moved NVIDIA's firmware out of firmware-misc-nonfree into firmware-nvidia-graphics, so the pack now includes that (trim.py still keeps only what nouveau asks for: the GSP firmware for Turing, Ampere and Ada, about 60 MB). REV 8, so Wisp offers the browser update.
+- Without the graphics driver the HDMI sound has no screen to send to, so this should also bring back sound through the monitor.
+
 ## 0.20.3: full browser on a Wisp beside Windows (19 December)
 - make_space() expected Wisp on partition 1 of a stick, so installing the full browser said "this isn't a standard Wisp stick" on a Wisp beside Windows, whose data partition already exists. It now uses the data partition when there is one.
 
