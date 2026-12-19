@@ -61,6 +61,9 @@ fn screen_no(n: i32) -> bool { if n != 1 { unsafe { let t = libc::open(c"/dev/tt
     unsafe { let t = libc::open(c"/dev/tty0".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t < 0 { return false } libc::ioctl(t, 0x5606 as _, n); let mut ok = false; for _ in 0..60 { let mut v = [0u16; 3]; if libc::ioctl(t, 0x5603 as _, v.as_mut_ptr()) == 0 && v[0] as i32 == n { ok = true; break } std::thread::sleep(Duration::from_millis(50)) } libc::close(t); ok } }
 /// Let Linux use the text console for a moment, which it wants while going to sleep.
 fn text_console(on: bool) { unsafe { let t = libc::open(c"/dev/tty1".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC); if t >= 0 { libc::ioctl(t, 0x4B3A as _, if on { 0 } else { 1 }); libc::close(t); } } if !on { quiet_console() } }
+/// The start-up sound has played.
+static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn auto_scale(h: i32) -> u32 { if h >= 2000 { 200 } else if h >= 1500 { 150 } else if h >= 1300 { 125 } else { 100 } }
 
 fn run() -> i32 {
@@ -83,7 +86,7 @@ fn run() -> i32 {
     let (mut frame, mut lit) = (Instant::now(), true);
     loop {
         // Something wants the graphics driver, which needs the screen to be let go of for a moment.
-        if nap::DRIVER.load(Relaxed) == 1 { if !(nap::driver() && sound::ready()) && d.full.is_none() && open.is_none() { let f = ui(18.0); let t = "Getting the graphics chip ready…"; c.clip = c.full(); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); drop(scr); full::script(&["gpu"]); let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake(); quiet_console(); if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } redraw = true } sound::restore(); nap::DRIVER.store(2, Relaxed); }
+        if nap::DRIVER.load(Relaxed) == 1 { if !(nap::driver() && sound::ready()) && d.full.is_none() && open.is_none() { let f = ui(18.0); let t = "Getting the graphics chip ready…"; c.clip = c.full(); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); drop(scr); full::script(&["gpu"]); let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake(); quiet_console(); if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } redraw = true } sound::restore(); if !STARTED.swap(true, Relaxed) { sound::chirp("start") } nap::DRIVER.store(2, Relaxed); }
         if nap::OPENED.swap(false, Relaxed) && d.lit() { redraw = true }
         if let Some(w) = nap::take() { match nap::decide(w) { nap::Do::Nothing => {} nap::Do::Dark(m) => { if let Some(m) = m { d.say(m) } if w == nap::Why::Lid { d.darken() } redraw = true }
             nap::Do::Sleep => { d.lock_now(); if !nap::driver() && full::version().is_some() && !files::away() && open.is_none() && nap::DRIVER.swap(1, Relaxed) != 2 { nap::ask(w); continue } if ram::unsaved() && !files::away() && !d.locked_safe() { let _ = ram::save(); }
@@ -92,6 +95,7 @@ fn run() -> i32 {
         let n = night::want(); if n != scr.night { scr.set_night(n); redraw = true }
         if redraw && d.moving() && frame.elapsed().as_millis() < 14 { redraw = false } // a moving window is drawn at a steady 60 a second, however often the mouse reports
         if redraw { let t = Instant::now(); frame = t; d.draw(&mut c); let m = t.elapsed(); scr.show(&c); perf::DRAW_US.store(m.as_micros() as u32, Relaxed); perf::SHOW_US.store((t.elapsed() - m).as_micros() as u32, Relaxed); perf::note_boot(); if !d.asleep() { scr.pointer(d.cx.mouse.0, d.cx.mouse.1, d.cx.cursor) } redraw = false } if let Some(t) = typed.take() { perf::typed(t.elapsed()) } if let Some(t) = moved.take() { perf::page("pointer to screen", t) }
+        if d.exit.is_some() && !STOPPING.swap(true, Relaxed) { sound::play_wait("off") }
         if let Some(e) = d.exit { if let Some(r) = open.take() { full::tell("quit"); let _ = r.recv_timeout(Duration::from_secs(12)); } if !d.locked_safe() && ram::unsaved() && !files::away() { let f = ui(18.0); let t = "Saving the full browser's logins and history…"; c.clip = Rect::new(0, 0, size.0, size.1); c.fill(c.clip, theme::bg()); c.text((size.0 as f32 - width(t, f)) / 2.0, size.1 as f32 / 2.0, t, f, theme::ink()); scr.show(&c); let _ = ram::save(); } settings::flush(true); return if e == Exit::Off { 10 } else { 11 } }
         // The full browser closed while Wisp was showing.
         if let Some(r) = &open { match r.try_recv() { Ok(m) => { open = None; if let Some(m) = m { d.say(m) } redraw = true; continue } Err(std::sync::mpsc::TryRecvError::Disconnected) => open = None, _ => {} } }

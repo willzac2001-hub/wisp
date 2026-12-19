@@ -112,6 +112,14 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.1: desktop fixes from Will's first night with it (19 December)
+- Rescue a PC waits until the list of drives stops changing (up to 10 s): a 2 TB USB hard drive hadn't appeared yet. "Put Wisp in the empty space" is offered on USB drives too.
+- Settings, Updates: with no Linux found, it points to Rescue a PC for putting Wisp beside Windows.
+- System sounds (src/system/sfx.py, played with aplay): start-up once the sound driver is ready, shut-down, messages and errors (at most one every 2 s), charger in and out. Settings, Sound: System sounds, Start-up and shut-down sound.
+- Wired network on the Network page: cable, speed, address, router, name servers, hardware address, driver; Get a new address and Turn it off/on.
+- Screen size at start-up (Settings, Screen and power): GRUB's gfxmode from grubenv `res`, for big screens before a graphics driver takes over. Size of everything goes up to 300%.
+- `wisp ctl page N` opens a Settings page.
+
 ## 0.20.0: Wisp beside Windows (18 December)
 - Rescue a PC: "Put Wisp in the empty space…" on a built-in drive with 20 GB or more unallocated (shrink a partition in Windows' Disk Management first). Also `clone beside DRIVE` in a terminal.
 - Wisp edits the GPT itself (clone.rs: Gpt): two new partitions in the biggest empty stretch, a FAT32 "Wisp" (an EFI system partition, so Windows gives it no drive letter; a quarter of the space, 4 to 64 GB) and ext4 "Wisp data" for the rest. Both headers and their checksums are rewritten; nothing else in the table changes. The kernel is told with BLKPG, since re-reading the whole drive fails while it's in use.
