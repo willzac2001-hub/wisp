@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.6: full browser at Wisp's size (19 December)
+- The RTX 4060 works now (Will is in the full browser at 4K), but sway ran at scale 1, so everything was tiny. Wisp passes its own scale (WISP_SCALE, e.g. 2.00 on a 4K screen) and sway.conf sets `output * scale`; Chromium follows sway. Pack REV 9.
+
 ## 0.20.5: graphics card, again, and a live graph (19 December)
 - The second desktop report showed why 0.20.4 didn't help yet: start-up loaded nouveau from the old pack (no firmware), then the browser update arrived (pack 320 to 360 MB, so the firmware is in it), and when the browser started, nouveau was already loaded and had given up on the card, so modprobe did nothing. `full gpu` now asks the kernel to probe any graphics card with no driver again (/sys/bus/pci/drivers_probe) once the pack's firmware path is set. A plain restart should also have fixed it.
 - Performance → Live: a fifth graph for the main graphics card (boot_vga first). Busy from gpu_busy_percent (amdgpu) or rc6 residency (i915); nouveau doesn't report busy, so it shows clock/temp/power where the hwmon has them. "Off" with "no driver: the processor draws the screen" when no driver is bound. Three columns when the window is wide. Report gets a Graphics line.

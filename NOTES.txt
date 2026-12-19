@@ -1,2 +1,1 @@
-Graphics cards: if the card's driver gave up at start-up (as it did on RTX cards before the full browser update brought their firmware), Wisp now gives it another go when the full browser starts.
-Performance → Live now has a graph for the graphics card: how busy it is (AMD and Intel), speed, temperature, power, video memory and fan, whatever the driver shows. The hardware report names the card and its driver too.
+The full browser is now the same size as Wisp itself (Settings → Screen and power → Size), so on a 4K screen it isn't all tiny. Update the full browser after updating Wisp.
