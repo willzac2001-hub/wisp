@@ -102,7 +102,8 @@ pub const MIN_BESIDE: u64 = 20 << 30;
 /// Put Wisp in a drive's biggest empty space: a FAT32 part for Wisp and documents, the rest for apps. Nothing else on the drive
 /// is touched. Then add Wisp to the PC's start-up list, with Windows in Wisp's own start-up menu.
 pub fn beside(dev: &str, say: &dyn Fn(String, f32)) -> Result<(), String> {
-    if files::away() || crate::host::inside() || Path::new("/run/own").exists() || Path::new("/run/disk").exists() || parent(&rd("/run/stick")) == dev { return Err("start Wisp from a USB stick to do this".into()) }
+    // The drive Wisp is running from is fine too (its small partition is left alone), as long as it isn't already an installed Wisp.
+    if files::away() || crate::host::inside() || Path::new("/run/own").exists() || Path::new("/run/disk").exists() { return Err("start Wisp from a USB stick, or its small partition, to do this".into()) }
     for m in ["vmd", "nvme", "ahci"] { let _ = sh("modprobe", &[m]); } for _ in 0..30 { if Path::new(&format!("/sys/block/{dev}")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) }
     if !crate::boot::uefi() { return Err("this PC was started the old way (BIOS), so Wisp can't add itself to its start-up list. Start the stick in UEFI mode".into()) } if full::running() { return Err("close the full browser first (Super+Q in it)".into()) }
     let mut g = read_gpt(dev)?; let (s, n) = g.free(); if n * 512 < MIN_BESIDE { return Err(format!("it needs at least {} GB of empty space, and the biggest is {:.0} GB. Shrink a partition in Windows' Disk Management first", MIN_BESIDE >> 30, n as f64 * 512.0 / 1e9)) }
