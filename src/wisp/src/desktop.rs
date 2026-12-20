@@ -52,6 +52,7 @@ impl Desktop {
             e if crate::code::wants(e) => self.cx.cmds.push(Cmd::Code(Some(p), 0)),
             "html" | "htm" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" => { let u = url::Url::from_file_path(&p).map(|u| u.to_string()).unwrap_or_default(); self.add(Box::new(Browser::new(&u))) }
             "docx" | "docm" | "doc" | "txt" | "md" | "csv" | "log" | "ini" | "conf" | "json" | "xml" | "rs" | "c" | "h" | "py" | "js" | "css" | "sh" | "cs" => match catch_unwind(AssertUnwindSafe(|| Writer::open(&p))) { Ok(Ok(w)) => self.add(Box::new(w)), Ok(Err(e)) => self.say(e), Err(_) => self.say("That document couldn't be read.".into()) },
+            "zip" => match crate::zips::extract(&p) { Ok(to) => self.say(format!("Unzipped into the folder \"{}\", next to the zip", to.file_name().unwrap_or_default().to_string_lossy())), Err(e) => self.say(format!("Couldn't unzip it: {e}")) },
             _ => self.say(format!("Wisp can't open .{ext} files yet")),
         }
     }

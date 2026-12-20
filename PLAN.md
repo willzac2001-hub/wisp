@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.11: zip files (20 December)
+- zips.rs: extract() unpacks next to the zip into a free-named folder (a single top folder is lifted up), using apps::unzip (enclosed_name, so no path escapes; stops at free space; skips __MACOSX). make() packs a file or folder with deflate, skipping symlinks. Files: Zip/Unzip button, opening a zip unzips and goes into it; opening a zip from elsewhere unzips beside it. Test: round_trip.
+
 ## 0.20.10: X11 apps really, scaling crash, softer sounds, Advanced page (20 December)
 - Ryzen laptop report: VS Code (Electron, X11) went black. sway logged "Failed to bind socket /tmp/.X11-unix/X0: Permission denied": start made the folder as root, 755, and sway runs as 1000. Now chmod 1777. Pack REV 11.
 - sway aborted in wlr_render_pass_add_texture (texture box assertion) after a VT switch at a fractional scale. sway now gets a whole-number scale (WISP_SCALE = floor) and Chromium the remainder with --force-device-scale-factor (WISP_ZOOM).

@@ -1,5 +1,1 @@
-Flathub apps that need the older X11 system (VS Code, Steam and many games) now open instead of going black: Xwayland couldn't make its connection point before.
-The full browser no longer crashes at in-between sizes such as 125% or 150%: the screen uses a whole number and Chromium makes up the rest.
-Softer system sounds: rounder tones, quieter, no clicks, made at the rate sound chips actually run at so they aren't gritty.
-New Settings page, Advanced: your own start-up script, every setting as plain text, the logs gathered into one file, and the Terminal.
-Update the full browser after updating Wisp.
+Zip files: open one (or press Unzip in Files) to unpack it into a folder beside it, and press Zip on any file or folder to pack it up.
