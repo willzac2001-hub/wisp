@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.13: switching between apps (20 December)
+- VLC opened (so 0.20.10's Xwayland fix works), but there was no way back to it: every window was full screen with nothing to pick from. sway now uses `workspace_layout tabbed`: Chromium and Flathub apps share workspace 1 as tabs along the top, coloured from the bar's colours. Alt+Tab / Alt+Shift+Tab = focus next/prev, Super+W = kill the app in front. start's envsubst now replaces every occurrence (/g) and WISP_BAR_HI, which it never did. Pack REV 12.
+
 ## 0.20.12: flight recorder (20 December)
 - The Ryzen laptop froze switching to the full browser and the report was lost with it. blackbox.rs: every 15 s, when changed, the tails of full.log, flatpak.log, app.log, startup.log and dmesg go to ~/system/logs/now.txt with fsync; at the next start that becomes last.txt (copied to /run/wisp-last-run.txt). efi_pstore (added to the drivers) catches kernel panics in EFI variables; at start they're moved to ~/system/logs/crash <time>.txt and freed from the firmware. The hardware report and Gather the logs include both.
 

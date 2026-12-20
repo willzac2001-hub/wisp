@@ -1,1 +1,1 @@
-A flight recorder: Wisp now keeps the latest logs on the stick every 15 seconds, so if the PC freezes or crashes, they're still there after a restart. A kernel crash is also caught by the PC's firmware and collected at the next start. Both show up in the hardware report and in Settings > Advanced > Gather the logs.
+In the full browser, open apps now sit as tabs along the top, like a taskbar: click one to switch to it, or press Alt+Tab. Super+W closes just the app in front. Update the full browser after updating Wisp.
