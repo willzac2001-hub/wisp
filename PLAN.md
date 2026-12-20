@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.9: X11 apps (20 December)
+- sway ran with `xwayland disable` and xwayland was in SKIP, so any X11-only Flatpak (Steam's client, many games and launchers) had no screen at all: another reason for black screens. The pack now has xwayland (about 3 MB with xserver-common), sway starts it lazily, and `full fp` binds the sway namespace's /tmp/.X11-unix into the app's root and passes DISPLAY. Chromium stays on Wayland (--ozone-platform=wayland). Pack REV 10.
+
 ## 0.20.8: Flathub apps black screen (19 December)
 - Report: "mounting /run/flatpak … failed: No such file or directory". The desktop runs the full browser from memory (WISP_RAM), and in that mode `full run` never attached the extra space, so full-inner found no /data/flatpak and the app had nothing to open. Now `run` always calls space; full-inner makes the flatpak folder if it's missing and binds it; `leave` does nothing while /run/full.busy exists (so the home saver can't unmount, then e2fsck, a filesystem the browser still has); run unmounts at the end if mounted. `fp run` says so plainly if the browser has no apps folder.
 

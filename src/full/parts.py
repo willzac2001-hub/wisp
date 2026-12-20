@@ -3,12 +3,12 @@ import re,sys,os,subprocess,hashlib
 from concurrent.futures import ThreadPoolExecutor
 dl,out=sys.argv[1:3]; other=sys.argv[3:]; os.makedirs(dl,exist_ok=True); os.makedirs(out,exist_ok=True)
 M='https://deb.debian.org/debian'; S='https://security.debian.org/debian-security'
-WANT='''chromium chromium-l10n chromium-sandbox sway seatd udev kmod alsa-utils libgl1-mesa-dri libegl1 libgles2 mesa-va-drivers libva2 libva-drm2 intel-media-va-driver i965-va-driver fonts-liberation fonts-noto-color-emoji fonts-noto-cjk
+WANT='''xwayland chromium chromium-l10n chromium-sandbox sway seatd udev kmod alsa-utils libgl1-mesa-dri libegl1 libgles2 mesa-va-drivers libva2 libva-drm2 intel-media-va-driver i965-va-driver fonts-liberation fonts-noto-color-emoji fonts-noto-cjk
  libc-bin hostname dash coreutils util-linux tzdata ca-certificates bash sed grep procps grim wlsunset
  firmware-amd-graphics firmware-intel-graphics firmware-sof-signed firmware-intel-sound firmware-misc-nonfree firmware-nvidia-graphics'''.split()
 WANT.remove('fonts-noto-cjk')   # 90 MB of Chinese, Japanese and Korean fonts: add it back if you need them
 # Only used when installing a full Debian, or replaced by something of Wisp's own.
-SKIP=set('systemd systemd-sysv libpam-systemd systemd-cryptsetup adduser passwd gawk mawk base-files base-passwd dconf-service dconf-gsettings-backend gsettings-desktop-schemas libpam-modules libpam-modules-bin libpam-runtime foot suckless-tools swaybg swayidle swaylock sway-backgrounds ncurses-term wmenu xwayland polkitd pkexec perl perl-base debconf login login.defs openssl init-system-helpers sensible-utils ucf'.split())
+SKIP=set('systemd systemd-sysv libpam-systemd systemd-cryptsetup adduser passwd gawk mawk base-files base-passwd dconf-service dconf-gsettings-backend gsettings-desktop-schemas libpam-modules libpam-modules-bin libpam-runtime foot suckless-tools swaybg swayidle swaylock sway-backgrounds ncurses-term wmenu polkitd pkexec perl perl-base debconf login login.defs openssl init-system-helpers sensible-utils ucf'.split())
 MAIN='chromium'
 if other: WANT=open(other[0]).read().split(); SKIP=set(open(other[1]).read().split()); MAIN=other[2]   # for the Python add-on
 def key(v):

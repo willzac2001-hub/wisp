@@ -1,1 +1,1 @@
-Flathub apps (Steam and the rest) open again when Wisp runs the full browser from memory: their folder wasn't attached then, so they opened to a black screen.
+Apps and games that only work with the older X11 system (Steam, Minecraft's launcher and many others) can now show their windows: the full browser brings Xwayland, which starts the first time an app asks for it. Update the full browser after updating Wisp.
