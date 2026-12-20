@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.12: flight recorder (20 December)
+- The Ryzen laptop froze switching to the full browser and the report was lost with it. blackbox.rs: every 15 s, when changed, the tails of full.log, flatpak.log, app.log, startup.log and dmesg go to ~/system/logs/now.txt with fsync; at the next start that becomes last.txt (copied to /run/wisp-last-run.txt). efi_pstore (added to the drivers) catches kernel panics in EFI variables; at start they're moved to ~/system/logs/crash <time>.txt and freed from the firmware. The hardware report and Gather the logs include both.
+
 ## 0.20.11: zip files (20 December)
 - zips.rs: extract() unpacks next to the zip into a free-named folder (a single top folder is lifted up), using apps::unzip (enclosed_name, so no path escapes; stops at free space; skips __MACOSX). make() packs a file or folder with deflate, skipping symlinks. Files: Zip/Unzip button, opening a zip unzips and goes into it; opening a zip from elsewhere unzips beside it. Test: round_trip.
 

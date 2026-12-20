@@ -13,7 +13,7 @@ pub fn startup() {
 /// Everything worth looking at when something misbehaves, in one text file in Documents.
 pub fn logs() -> PathBuf {
     let mut o = format!("Wisp {} logs, {}\n", env!("CARGO_PKG_VERSION"), crate::clock::stamp(crate::clock::now()));
-    for f in ["/tmp/startup.log", "/tmp/full.log", "/tmp/flatpak.log", "/tmp/app.log", "/tmp/python.log", "/proc/asound/cards"] { if let Ok(t) = std::fs::read_to_string(f) { let t: Vec<&str> = t.lines().collect(); o += &format!("\n== {f}\n{}\n", t[t.len().saturating_sub(300)..].join("\n")) } }
+    for f in [crate::blackbox::CRASH, crate::blackbox::LAST, "/tmp/startup.log", "/tmp/full.log", "/tmp/flatpak.log", "/tmp/app.log", "/tmp/python.log", "/proc/asound/cards"] { if let Ok(t) = std::fs::read_to_string(f) { let t: Vec<&str> = t.lines().collect(); o += &format!("\n== {f}\n{}\n", t[t.len().saturating_sub(300)..].join("\n")) } }
     if let Ok(x) = std::process::Command::new("/bin/sh").arg("-c").arg("dmesg | tail -n 300").output() { o += &format!("\n== system messages (last 300)\n{}", String::from_utf8_lossy(&x.stdout)) }
     let d = crate::files::home().join("Documents"); let _ = std::fs::create_dir_all(&d); let p = d.join("Wisp logs.txt"); let _ = std::fs::write(&p, o); p
 }
