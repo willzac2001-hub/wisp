@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs as root inside the full browser's own little Debian. Gets the hardware ready, then hands over to an ordinary user.
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 SYSTEMD_IGNORE_CHROOT=1
-mkdir -p /run/wisp /run/udev /run/user/1000 /tmp/.X11-unix; chmod 1777 /tmp; chown 1000:1000 /run/user/1000; chmod 700 /run/user/1000
+mkdir -p /run/wisp /run/udev /run/user/1000 /tmp/.X11-unix; chmod 1777 /tmp /tmp/.X11-unix; chown 1000:1000 /run/user/1000; chmod 700 /run/user/1000
 [ -s /run/machine-id ] || tr -d - < /proc/sys/kernel/random/uuid > /run/machine-id
 say() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> /run/wisp/log; }
 # (WISP_ENV is only set by tests that use a pretend screen)
@@ -33,7 +33,7 @@ mkdir -p /home/wisp/.config; chown 1000:1000 /home/wisp/.config; [ -e /home/wisp
 say start
 desk() { # $1: extra settings
 setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 TZ="$TZ" XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock \
-  WISP_SCALE="${WISP_SCALE:-1}" WISP_LAYOUT="${WISP_LAYOUT:-gb}" WISP_NATURAL="${WISP_NATURAL:-disabled}" WISP_APP="$WISP_APP" WISP_BAR="${WISP_BAR:-dock}" WISP_BAR_BG="${WISP_BAR_BG:-17343a}" WISP_BAR_FG="${WISP_BAR_FG:-dfeceb}" WISP_BAR_HI="${WISP_BAR_HI:-2b4d54}" WISP_FLAGS="$WISP_FLAGS" $1 $WISP_ENV sh -c 'envsubst_() { sed "s/\${WISP_SCALE}/$WISP_SCALE/;s/\${WISP_LAYOUT}/$WISP_LAYOUT/;s/\${WISP_NATURAL}/$WISP_NATURAL/;s/\${WISP_BAR}/$WISP_BAR/;s/\${WISP_BAR_BG}/$WISP_BAR_BG/;s/\${WISP_BAR_FG}/$WISP_BAR_FG/" /etc/wisp/sway.conf; }; envsubst_ > /tmp/sway.conf; cd; exec sway -c /tmp/sway.conf' >>/run/wisp/log 2>&1
+  WISP_SCALE="${WISP_SCALE:-1}" WISP_LAYOUT="${WISP_LAYOUT:-gb}" WISP_NATURAL="${WISP_NATURAL:-disabled}" WISP_APP="$WISP_APP" WISP_BAR="${WISP_BAR:-dock}" WISP_BAR_BG="${WISP_BAR_BG:-17343a}" WISP_BAR_FG="${WISP_BAR_FG:-dfeceb}" WISP_BAR_HI="${WISP_BAR_HI:-2b4d54}" WISP_ZOOM="$WISP_ZOOM" WISP_FLAGS="$WISP_FLAGS" $1 $WISP_ENV sh -c 'envsubst_() { sed "s/\${WISP_SCALE}/$WISP_SCALE/;s/\${WISP_LAYOUT}/$WISP_LAYOUT/;s/\${WISP_NATURAL}/$WISP_NATURAL/;s/\${WISP_BAR}/$WISP_BAR/;s/\${WISP_BAR_BG}/$WISP_BAR_BG/;s/\${WISP_BAR_FG}/$WISP_BAR_FG/" /etc/wisp/sway.conf; }; envsubst_ > /tmp/sway.conf; cd; exec sway -c /tmp/sway.conf' >>/run/wisp/log 2>&1
 }
 # Notes for the hardware report: how long the window took, and whether the graphics chip is doing the drawing and video.
 ( up() { read -r u x < /proc/uptime; echo $((${u%.*} * 10 + 1${u#*.} / 10 - 10)); }; b=$(up); for i in $(seq 150); do swaymsg -s "$(ls /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)" -t get_tree 2>/dev/null | grep -q '"app_id": "[A-Za-z]' && break; sleep .4; done; t=$(($(up) - b)); echo "window after $((t / 10)).$((t % 10)) s" >> /run/wisp/log

@@ -112,6 +112,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.10: X11 apps really, scaling crash, softer sounds, Advanced page (20 December)
+- Ryzen laptop report: VS Code (Electron, X11) went black. sway logged "Failed to bind socket /tmp/.X11-unix/X0: Permission denied": start made the folder as root, 755, and sway runs as 1000. Now chmod 1777. Pack REV 11.
+- sway aborted in wlr_render_pass_add_texture (texture box assertion) after a VT switch at a fractional scale. sway now gets a whole-number scale (WISP_SCALE = floor) and Chromium the remainder with --force-device-scale-factor (WISP_ZOOM).
+- sfx.py: 48 kHz (no resampling by dmix), sine + a quiet octave that fades faster, raised-cosine attack, fade to silence, a small low-passed echo, peaks at 26-38% instead of 79%; small sounds an octave lower.
+- Settings → Advanced (page 14, advanced.rs): start-up script ~/system/startup.sh, run as root after drivers when "Run my start-up script" is On, output /tmp/startup.log; edit settings.txt in Code + Reload; "Gather the logs" writes Documents/Wisp logs.txt; Terminal. Still to come from the plan: system overlay folder, kernel options, version rollback, "Wisp without my changes" boot entry.
+
 ## 0.20.9: X11 apps (20 December)
 - sway ran with `xwayland disable` and xwayland was in SKIP, so any X11-only Flatpak (Steam's client, many games and launchers) had no screen at all: another reason for black screens. The pack now has xwayland (about 3 MB with xserver-common), sway starts it lazily, and `full fp` binds the sway namespace's /tmp/.X11-unix into the app's root and passes DISPLAY. Chromium stays on Wayland (--ozone-platform=wayland). Pack REV 10.
 
