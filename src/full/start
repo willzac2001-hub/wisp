@@ -10,7 +10,7 @@ say udev; /usr/lib/systemd/systemd-udevd --daemon 2>>/run/wisp/log
 udevadm trigger --action=add --subsystem-match=pci --subsystem-match=platform --subsystem-match=hdaudio --subsystem-match=acpi --subsystem-match=soundwire --subsystem-match=usb --subsystem-match=hid 2>>/run/wisp/log
 udevadm settle -t 15; udevadm trigger --action=add --subsystem-match=drm --subsystem-match=input --subsystem-match=sound --subsystem-match=backlight --subsystem-match=graphics; udevadm settle -t 8
 for i in $(seq 40); do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep .25; done
-ls /dev/dri/card* >/dev/null 2>&1 || { say "no graphics driver"; echo graphics > /run/wisp/failed; cat /run/wisp/log >&2; udevadm control --exit; exit 3; }
+ls /dev/dri/card* >/dev/null 2>&1 || { say "no graphics driver"; echo graphics > /run/wisp/failed; cat /run/wisp/log /run/wisp/xcheck >&2 2>/dev/null; udevadm control --exit; exit 3; }
 for b in /sys/class/backlight/*/brightness; do chgrp 44 "$b" 2>/dev/null && chmod g+w "$b"; done
 fi
 # Let the ordinary user reach the ordinary devices (Wisp itself runs as root and keeps them to itself).
@@ -40,6 +40,8 @@ setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp
   for n in 20 120; do sleep $n; g=$(pgrep -f 'type=gpu-process' | head -n1); [ -n "$g" ] || continue; echo "gpu: $(tr '\0' ' ' < /proc/$g/cmdline | grep -oE -e '--use-[a-z-]+=[^ ]+' | tr '\n' ' ') files $(ls -l /proc/$g/fd 2>/dev/null | grep -c /dev/dri) parts $(grep -oE 'libgallium|libva\.|iHD_drv|i965_drv|radeonsi_drv|libvk_swiftshader' /proc/$g/maps | sort -u | tr '\n' ' ') load $(cut -d' ' -f1-3 /proc/loadavg) $(grep MemAvailable /proc/meminfo | tr -s ' ')" >> /run/wisp/log; done ) &
 # Without a real graphics chip (or if its driver crashes early on), draw with the processor instead.
 ls /dev/dri/renderD* >/dev/null 2>&1 && soft= || soft=WLR_RENDERER=pixman; t0=$(cut -d. -f1 /proc/uptime)
+# Older X11 apps: 10 seconds in, note whether Xwayland's connection point is there and anything it said, while it's running.
+( sleep 10; { echo "== X11 apps (while open)"; ls -la /tmp/.X11-unix; ls -la /usr/bin/Xwayland /usr/bin/xkbcomp 2>&1; ldd /usr/bin/Xwayland 2>&1 | grep -i "not found"; pgrep -a Xwayland; grep -i xwayland /run/wisp/log | tail -n 20; } >> /run/wisp/xcheck 2>&1 ) &
 desk $soft
 r=$?; if [ $r -gt 1 ] && [ -z "$soft" ] && [ $(($(cut -d. -f1 /proc/uptime) - t0)) -lt 60 ]; then say "ended $r, trying again without the graphics chip"; pkill -9 -u 1000; sleep 1; desk WLR_RENDERER=pixman; r=$?; fi
-say "ended $r"; { echo "== X11 apps"; ls -la /tmp/.X11-unix; ls -la /usr/bin/Xwayland /usr/bin/xkbcomp; ldd /usr/bin/Xwayland 2>&1 | grep -i "not found"; grep -i xwayland /run/wisp/log | tail -n 20; } >&2 2>&1; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2 2>/dev/null; [ -f /tmp/app.log ] && { echo "== app"; tail -n 60 /tmp/app.log; } >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r
+say "ended $r"; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2 2>/dev/null; [ -f /tmp/app.log ] && { echo "== app"; tail -n 60 /tmp/app.log; } >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r

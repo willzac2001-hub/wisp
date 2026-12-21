@@ -112,6 +112,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.15: Flathub queue, hotspots, size of full apps (21 December)
+- HP on a phone hotspot couldn't download anything from Flathub, and a stuck install locked the window (busy hid every button, no queue). flathub.rs: jobs queue (Wait/Run/Done/Fail), one runner thread, Cancel (SIGTERM to the process group; spawned with process_group(0)), Retry, Clear finished; a watchdog stops a job with no output for 120 s; every install/update/remove and its errors go to /tmp/flatpak.log.
+- init: net.ipv4.tcp_mtu_probing=1, tcp_base_mss=1024: hotspots that drop full-size packets (pages load, big downloads hang) get a size that works.
+- start: Xwayland check now runs 10 s into the session (socket, binaries, missing libraries, process, sway's xwayland lines) into /run/wisp/xcheck, which goes into full.log. The last check ran after sway had exited, so it proved nothing.
+- Settings > Screen and power > Size of full apps (full_scale): overrides Wisp's scale for sway + Chromium. Pack REV 14.
+
 ## 0.20.14: desktop report of 21 December
 - Scale: Will's Wisp scale is 150%; floor gave sway 1x + Chromium 1.5, so pages looked "1440p" and GTK dialogs (the file picker) were 4K-tiny. Now ceil: sway 2x, Chromium 0.75.
 - Steam: "Restarting app due to finalize sandbox tuning" then "opening repo /var/lib/flatpak/repo: No such file": the restart uses a system-wide `flatpak run`. The add-on's start sets FLATPAK_SYSTEM_DIR to the user folder. Flatpak add-on REV 3.

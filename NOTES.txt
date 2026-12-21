@@ -1,5 +1,5 @@
-Full browser size: at in-between sizes like 150%, the screen now rounds up instead of down, so file pickers, dialogs and apps aren't tiny on a 4K screen, while web pages stay at your chosen size.
-Steam: it restarts itself after its first run, and that restart couldn't find it. Fixed.
-Sound: bigger sound buffers for Wisp's own sounds and the full browser, so playback doesn't crackle when the PC is busy.
-The report now says whether the X11 helper (Xwayland) is there and working.
-Update the full browser and the Flathub add-on after updating Wisp.
+Flathub downloads queue: press Install on as many apps as you like. They download one at a time, each with Cancel, and a failed one shows why and has Retry. A download that stops moving for 2 minutes is stopped instead of hanging for ever, and the window never locks up.
+Mobile data and phone hotspots: big downloads that used to stall part-way should now get through.
+New setting: Settings > Screen and power > Size of full apps, for the full browser and Flathub apps on their own.
+Installs and the X11 helper are now recorded in the logs, so the hardware report shows what went wrong.
+Update the full browser after updating Wisp.

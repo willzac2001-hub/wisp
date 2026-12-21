@@ -55,6 +55,9 @@ fi
 mkdir -p /usb/Documents /usb/system; echo "${d#/dev/}" > /run/stick
 say 85 "Opening your desktop"
 
+# Phone hotspots and some mobile networks quietly drop full-size packets: web pages load but big downloads hang.
+# Probing finds a size that gets through when that happens (it does nothing on a network that's fine).
+echo 1 > /proc/sys/net/ipv4/tcp_mtu_probing 2>/dev/null; echo 1024 > /proc/sys/net/ipv4/tcp_base_mss 2>/dev/null
 modprobe -a coretemp k10temp 2>/dev/null; modprobe efivarfs 2>/dev/null; [ -d /sys/firmware/efi/efivars ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
 # Keep the boot menu on the stick in step with this version.
 if [ -d /usb/boot/grub ]; then

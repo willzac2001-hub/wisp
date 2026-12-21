@@ -95,6 +95,7 @@ fn beside(p: usize, d: usize) -> usize { let i = ORDER.iter().position(|x| *x ==
 const OPTS: &[Opt] = &[
     Opt { page: 14, title: "Run my start-up script", key: "startup_script", def: 0, vals: &[("Off", 0), ("On", 1)], note: "Wisp runs it once each start, after the drivers are ready. It has full control of the PC, so only add things you understand." },
     Opt { page: 0, title: "Size of everything", key: "scale", def: 0, vals: &[("100%", 100), ("125%", 125), ("150%", 150), ("175%", 175), ("200%", 200), ("250%", 250), ("300%", 300)], note: "" },
+    Opt { page: 6, title: "Size of full apps", key: "full_scale", def: 0, vals: &[("Same as Wisp", 0), ("100%", 100), ("125%", 125), ("150%", 150), ("175%", 175), ("200%", 200), ("250%", 250), ("300%", 300)], note: "For the full browser and Flathub apps. Takes effect the next time they open." },
     Opt { page: 6, title: "Screen size at start-up", key: "boot_res", def: 0, vals: &[("As the PC gives it", 0), ("Largest it can", 1), ("4K", 2), ("1440p", 3), ("1080p", 4), ("768p", 5)], note: "Used until a graphics driver takes over, which picks the screen's own size. Takes effect next time Wisp starts. If the screen goes blank, pick Wisp's safe screen size in the start-up menu." },
     Opt { page: 0, title: "Home screen picture", key: "wall", def: 1, vals: &[("Hills", 1), ("Plain colour", 0)], note: "" },
     Opt { page: 0, title: "Recent documents on the home screen", key: "recent", def: 1, vals: ONOFF, note: "" },

@@ -3,7 +3,9 @@
 use crate::gfx::*; use crate::ui::*; use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)] pub struct Hit { pub id: String, pub name: String, pub summary: String, pub dev: String }
-#[derive(Default)] struct St { hits: Vec<Hit>, mine: Vec<Hit>, busy: Option<String>, line: String, err: String, searching: bool, looked: bool }
+#[derive(Clone, Copy, PartialEq)] enum Js { Wait, Run, Done, Fail }
+#[derive(Clone)] struct Job { what: &'static str, id: String, st: Js, line: String }
+#[derive(Default)] struct St { hits: Vec<Hit>, mine: Vec<Hit>, jobs: Vec<Job>, running: bool, pid: i32, cancel: bool, err: String, searching: bool, looked: bool }
 static ST: std::sync::LazyLock<Arc<Mutex<St>>> = std::sync::LazyLock::new(Default::default);
 
 /// Shown before anything is searched for.
@@ -34,18 +36,49 @@ fn search(q: String) { { let mut s = ST.lock().unwrap(); s.searching = true; s.e
         Ok(r) => s.err = format!("Flathub answered with error {}.", r.status), Err(e) => s.err = e } drop(s); wake() }); }
 fn refresh() { std::thread::spawn(|| { let o = fp(&["list", "--app", "--columns=application,name"]).output(); let mut s = ST.lock().unwrap(); s.looked = true; if let Ok(o) = o { s.mine = String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| { let (id, n) = l.split_once('\t').unwrap_or((l, l)); good_id(id.trim()).then(|| Hit { id: id.trim().into(), name: n.trim().into(), ..Default::default() }) }).collect(); } drop(s); wake() }); }
 /// Install or remove, showing flatpak's progress line by line.
-fn work(what: &'static str, id: String) { { let mut s = ST.lock().unwrap(); if s.busy.is_some() { return } s.busy = Some(id.clone()); s.err.clear(); s.line = match what { "install" => "Starting… the first app also fetches a shared base, which can take a while.".into(), "update" => "Looking for updates…".into(), _ => "Removing…".into() }; } wake();
-    std::thread::spawn(move || { use std::io::Read; let args: Vec<&str> = match what { "install" => vec!["install", "-y", "--noninteractive", "flathub", &id], "update" => vec!["update", "-y", "--noninteractive"], _ => vec!["uninstall", "-y", "--noninteractive", &id] };
-        let r = fp(&args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn(); let ok = match r { Err(e) => { ST.lock().unwrap().err = e.to_string(); false } Ok(mut ch) => {
-            let mut err = ch.stderr.take().unwrap(); let eh = std::thread::spawn(move || { let mut t = String::new(); let _ = err.read_to_string(&mut t); t }); let mut out = ch.stdout.take().unwrap(); let mut b = [0u8; 4096]; let mut pend = String::new();
-            loop { let n = out.read(&mut b).unwrap_or(0); if n == 0 { break } pend.push_str(&String::from_utf8_lossy(&b[..n])); while let Some(p) = pend.find(['\r', '\n']) { let l: String = pend[..p].trim().into(); pend = pend[p + 1..].into(); if !l.is_empty() { ST.lock().unwrap().line = l; wake() } } }
-            let st = ch.wait(); let e = eh.join().unwrap_or_default(); let good = st.map_or(false, |s| s.success()); if !good { let l = e.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("it stopped early").trim().trim_start_matches("error:").trim().trim_start_matches("no ").to_string(); ST.lock().unwrap().err = format!("Couldn't {what} it: {l}") } good } };
-        if ok && what == "uninstall" { let _ = fp(&["uninstall", "-y", "--noninteractive", "--unused"]).output(); }   // the shared parts no app uses any more
-        { let mut s = ST.lock().unwrap(); s.busy = None; s.line = if ok { match what { "install" => "Installed. Press Open to start it.".into(), "update" => "Everything is up to date.".into(), _ => "Removed.".into() } } else { String::new() }; } refresh(); wake() }); }
+/// The download queue: Install, Update all and Remove add a job; one runs at a time (several at once only slows them all
+/// down, and on mobile data makes each likelier to fail). A job that stops moving for 2 minutes is stopped and marked
+/// failed, so nothing hangs for ever; Retry starts it again (Flatpak keeps what it already fetched). Everything is
+/// also written to /tmp/flatpak.log, so the hardware report shows what went wrong.
+fn work(what: &'static str, id: String) {
+    { let mut s = ST.lock().unwrap(); if s.jobs.iter().any(|j| j.id == id && j.what == what && matches!(j.st, Js::Wait | Js::Run)) { return }
+      s.jobs.retain(|j| !(j.id == id && matches!(j.st, Js::Done | Js::Fail))); s.jobs.push(Job { what, id, st: Js::Wait, line: "Waiting its turn".into() }); if s.running { return } s.running = true; }
+    wake(); std::thread::spawn(runner);
+}
+fn log(t: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/flatpak.log") { let _ = writeln!(f, "{t}"); } }
+fn runner() { loop {
+    let job = { let mut s = ST.lock().unwrap(); match s.jobs.iter_mut().find(|j| j.st == Js::Wait) { Some(j) => { j.st = Js::Run; j.line = match j.what { "install" => "Starting… the first app also fetches a shared base, which can take a while.".into(), "update" => "Looking for updates…".into(), _ => "Removing…".into() }; let j2 = j.clone(); s.cancel = false; j2 } None => { s.running = false; drop(s); wake(); return } } };
+    wake(); let (ok, why) = run(&job); if ok && job.what == "uninstall" { let _ = fp(&["uninstall", "-y", "--noninteractive", "--unused"]).output(); }
+    { let mut s = ST.lock().unwrap(); let cancelled = s.cancel; if let Some(j) = s.jobs.iter_mut().find(|j| j.id == job.id && j.what == job.what && j.st == Js::Run) {
+        if cancelled { j.st = Js::Fail; j.line = "Cancelled".into() } else if ok { j.st = Js::Done; j.line = match job.what { "install" => "Installed. Press Open to start it.".into(), "update" => "Everything is up to date.".into(), _ => "Removed.".into() } } else { j.st = Js::Fail; j.line = why } } s.pid = 0; }
+    refresh(); wake();
+} }
+fn run(job: &Job) -> (bool, String) {
+    use std::io::Read; use std::os::unix::process::CommandExt; let id = job.id.as_str();
+    let args: Vec<&str> = match job.what { "install" => vec!["install", "-y", "--noninteractive", "flathub", id], "update" => vec!["update", "-y", "--noninteractive"], _ => vec!["uninstall", "-y", "--noninteractive", id] };
+    log(&format!("== {} {} {}", job.what, id, crate::clock::stamp(crate::clock::now())));
+    let mut ch = match fp(&args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).process_group(0).spawn() { Ok(c) => c, Err(e) => { log(&e.to_string()); return (false, format!("Couldn't start: {e}")) } };
+    let pid = ch.id() as i32; ST.lock().unwrap().pid = pid;
+    let last = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())); let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    { let (last, done) = (last.clone(), done.clone()); std::thread::spawn(move || { while !done.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_secs(5)); if last.lock().unwrap().elapsed() > std::time::Duration::from_secs(120) { log("-- nothing moved for 2 minutes, stopping it"); unsafe { libc::kill(-pid, libc::SIGTERM); } ST.lock().unwrap().err = "stalled".into(); break } } }); }
+    let mut err = ch.stderr.take().unwrap(); let l2 = last.clone(); let eh = std::thread::spawn(move || { let mut t = String::new(); let mut b = [0u8; 4096]; loop { let n = err.read(&mut b).unwrap_or(0); if n == 0 { break } *l2.lock().unwrap() = std::time::Instant::now(); t.push_str(&String::from_utf8_lossy(&b[..n])); } t });
+    let mut out = ch.stdout.take().unwrap(); let mut b = [0u8; 4096]; let mut pend = String::new(); let mut prev = String::new();
+    loop { let n = out.read(&mut b).unwrap_or(0); if n == 0 { break } pend.push_str(&String::from_utf8_lossy(&b[..n]));
+        while let Some(p) = pend.find(['\r', '\n']) { let l: String = pend[..p].trim().into(); pend = pend[p + 1..].into(); if l.is_empty() || l == prev { continue } prev = l.clone(); *last.lock().unwrap() = std::time::Instant::now();
+            if !l.contains('%') { log(&l) } { let mut s = ST.lock().unwrap(); if let Some(j) = s.jobs.iter_mut().find(|j| j.st == Js::Run) { j.line = l } } wake() } }
+    let st = ch.wait(); done.store(true, std::sync::atomic::Ordering::Relaxed); let e = eh.join().unwrap_or_default(); for l in e.lines().filter(|l| !l.trim().is_empty()) { log(l) }
+    let good = st.map_or(false, |s| s.success()); if good { log("-- done"); return (true, String::new()) }
+    let stalled = { let mut s = ST.lock().unwrap(); let x = s.err == "stalled"; if x { s.err.clear() } x };
+    let why = if stalled { "The download stopped moving for 2 minutes. Press Retry: it carries on from what it already has.".to_string() } else { let l = e.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("it stopped early").trim().trim_start_matches("error:").trim().to_string(); format!("Couldn't {} it: {l}", job.what) };
+    log(&format!("-- failed: {why}")); (false, why)
+}
+fn cancel(id: &str) { let mut s = ST.lock().unwrap(); let mut kill = false; s.jobs.retain(|j| !(j.id == id && j.st == Js::Wait)); if s.jobs.iter().any(|j| j.id == id && j.st == Js::Run) { kill = true; s.cancel = true } let pid = s.pid; drop(s); if kill && pid > 0 { unsafe { libc::kill(-pid, libc::SIGTERM); } } wake() }
+fn retry(i: usize) { let j = ST.lock().unwrap().jobs.get(i).cloned(); if let Some(j) = j { work(j.what, j.id) } }
+fn clear_done() { ST.lock().unwrap().jobs.retain(|j| matches!(j.st, Js::Wait | Js::Run)); wake() }
 
 // ------------------------------------------------------------ the window
 /// Buttons name an app by its place in `ids`, which is filled again each time the window is drawn.
-#[derive(Clone, Copy, PartialEq)] enum Act { Box, Find, Update, Get(usize), Open(usize), Drop(usize), Yes(usize) }
+#[derive(Clone, Copy, PartialEq)] enum Act { Box, Find, Update, Get(usize), Open(usize), Drop(usize), Yes(usize), Stop(usize), Again(usize), Clear }
 pub struct Flathub { hits: Hits<Act>, ids: Vec<String>, q: Field, focus: bool, sure: Option<String>, scroll: i32, tall: i32 }
 impl Flathub { pub fn new() -> Flathub { refresh(); Flathub { hits: Hits::default(), ids: vec![], q: Field::new(""), focus: true, sure: None, scroll: 0, tall: 0 } } }
 impl App for Flathub {
@@ -57,12 +90,20 @@ impl App for Flathub {
         c.text_fit(x as f32, (y + s(16)) as f32, "Desktop apps from Flathub. They open in the full browser's screen and are kept in Wisp's extra space.", ui(13.0), col::soft(), w as f32); y += s(32);
         let fr = Rect::new(x, y, w - s(120), s(38)); c.boxed(fr, s(8), s(1), if self.focus { col::acc() } else { col::line() }, col::paper()); self.q.draw(c, Rect::new(fr.x + s(12), fr.y, fr.w - s(24), fr.h), ui(15.0), self.focus, "Search Flathub, such as GIMP or VS Code", cx.blink); self.hits.add(fr, Act::Box);
         let b = Rect::new(x + w - s(108), y, s(108), s(38)); button(c, cx, b, if st.searching { "Searching…" } else { "Search" }, true); self.hits.add(b, Act::Find); y += s(54);
-        if let Some(id) = &st.busy { let r = Rect::new(x, y, w, s(56)); c.round(r, s(10), col::acc_soft()); c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(23.0), &format!("Working on {id}"), ui(14.0).b(), col::ink(), w as f32 - sf(32.0)); c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(44.0), &st.line, ui(12.5), col::soft(), w as f32 - sf(32.0)); y += s(68) }
-        else if !st.line.is_empty() { c.text_fit(x as f32, (y + s(4)) as f32, &st.line, ui(13.0), col::soft(), w as f32); y += s(26) }
-        if !st.err.is_empty() { c.text_fit(x as f32, (y + s(4)) as f32, &st.err, ui(13.0), col::bad(), w as f32); y += s(26) }
-        let mine = |id: &str| st.mine.iter().any(|m| m.id == id); let busy = st.busy.is_some(); let hits = &mut self.hits; let ids = &mut self.ids; let sure = self.sure.clone();
+        // the downloads: what's waiting, what's going, what finished or failed
+        if !st.jobs.is_empty() { c.text(x as f32, (y + s(14)) as f32, "Downloads", ui(16.0).b(), col::ink());
+            if st.jobs.iter().any(|j| matches!(j.st, Js::Done | Js::Fail)) { let t = "Clear finished"; let bw = width(t, ui(13.5)) as i32 + s(26); let b = Rect::new(x + w - bw, y - s(4), bw, s(30)); button(c, cx, b, t, false); self.hits.add(b.inter(a), Act::Clear) } y += s(28);
+            for (i, j) in st.jobs.iter().enumerate() { let r = Rect::new(x, y, w, s(56)); c.round(r, s(10), match j.st { Js::Run => col::acc_soft(), _ => col::panel() });
+                let name = st.mine.iter().chain(st.hits.iter()).find(|h| h.id == j.id).map(|h| h.name.clone()).or_else(|| POPULAR.iter().find(|p| p.0 == j.id).map(|p| p.1.to_string())).unwrap_or_else(|| if j.what == "update" { "Update all".into() } else { j.id.clone() });
+                let verb = match (j.st, j.what) { (Js::Wait, _) => "Waiting", (Js::Run, "install") => "Installing", (Js::Run, "update") => "Updating", (Js::Run, _) => "Removing", (Js::Done, _) => "Done", (Js::Fail, _) => "Stopped" };
+                let (bt, act) = match j.st { Js::Wait | Js::Run => ("Cancel", Act::Stop(i)), Js::Fail => ("Retry", Act::Again(i)), Js::Done => ("", Act::Clear) };
+                let mut room = w as f32 - sf(32.0); if !bt.is_empty() { let bw = width(bt, ui(13.5)) as i32 + s(26); let b = Rect::new(r.x + r.w - s(12) - bw, r.y + s(12), bw, s(32)); button(c, cx, b, bt, j.st == Js::Fail); self.hits.add(b.inter(a), act); room -= (bw + s(12)) as f32 }
+                c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(23.0), &format!("{verb}: {name}"), ui(14.0).b(), col::ink(), room); c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(44.0), &j.line, ui(12.5), if j.st == Js::Fail { col::bad() } else { col::soft() }, room); y += s(64) }
+            y += s(8) }
+        if !st.err.is_empty() && st.err != "stalled" { c.text_fit(x as f32, (y + s(4)) as f32, &st.err, ui(13.0), col::bad(), w as f32); y += s(26) }
+        let mine = |id: &str| st.mine.iter().any(|m| m.id == id); let queued = |id: &str| st.jobs.iter().position(|j| j.id == id && matches!(j.st, Js::Wait | Js::Run)); let busy = st.jobs.iter().any(|j| j.what == "update" && matches!(j.st, Js::Wait | Js::Run)); let hits = &mut self.hits; let ids = &mut self.ids; let sure = self.sure.clone();
         let mut upd = None; let mut card = |c: &mut Canvas, y: &mut i32, h: &Hit, have: bool| { let r = Rect::new(x, *y, w, s(66)); c.round(r, s(10), col::panel()); icon(c, Icon::Apps, Rect::new(r.x + s(14), r.y + s(17), s(32), s(32)), col::acc()); let mut bx = r.x + r.w - s(14);
-            let k = ids.len(); ids.push(h.id.clone()); let btns: Vec<(&str, Act, bool)> = if busy { vec![] } else if sure.as_deref() == Some(h.id.as_str()) { vec![("Yes, remove", Act::Yes(k), true)] } else if have { vec![("Remove", Act::Drop(k), false), ("Open", Act::Open(k), true)] } else { vec![("Install", Act::Get(k), true)] };
+            let k = ids.len(); ids.push(h.id.clone()); let btns: Vec<(&str, Act, bool)> = if let Some(q) = queued(&h.id) { vec![("Cancel", Act::Stop(q), false)] } else if sure.as_deref() == Some(h.id.as_str()) { vec![("Yes, remove", Act::Yes(k), true)] } else if have { vec![("Remove", Act::Drop(k), false), ("Open", Act::Open(k), true)] } else { vec![("Install", Act::Get(k), true)] };
             for (t, act, main) in btns.iter().rev() { let bw = width(t, ui(14.0)) as i32 + s(30); bx -= bw; let b = Rect::new(bx, r.y + s(16), bw, s(34)); button(c, cx, b, t, *main); hits.add(b.inter(a), *act); bx -= s(8) } let room = (bx - r.x - s(66)) as f32;
             c.text_fit(r.x as f32 + sf(60.0), r.y as f32 + sf(28.0), if h.name.is_empty() { &h.id } else { &h.name }, ui(15.5).b(), col::ink(), room); let sub = if h.summary.is_empty() { h.id.clone() } else if h.dev.is_empty() { h.summary.clone() } else { format!("{}  ·  {}", h.summary, h.dev) }; c.text_fit(r.x as f32 + sf(60.0), r.y as f32 + sf(50.0), &sub, ui(13.0), col::soft(), room); *y += s(76) };
         if !st.mine.is_empty() { c.text(x as f32, (y + s(14)) as f32, "Installed", ui(16.0).b(), col::ink()); if !busy { let t = "Update all"; let bw = width(t, ui(13.5)) as i32 + s(26); let b = Rect::new(x + w - bw, y - s(4), bw, s(30)); button(c, cx, b, t, false); upd = Some(b.inter(a)); } y += s(28); for h in &st.mine { card(c, &mut y, h, true) } y += s(10) } else if !st.looked { c.text(x as f32, (y + s(14)) as f32, "Looking for installed apps…", ui(13.0), col::soft()); y += s(30) }
@@ -74,10 +115,10 @@ impl App for Flathub {
     fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
         match e {
             Event::Down { x, y, right: false, .. } => { let h = self.hits.at(x, y); if !matches!(h, Some(Act::Yes(_))) { self.sure = None } self.focus = matches!(h, Some(Act::Box | Act::Find));
-                match h { Some(Act::Box) => {} Some(Act::Update) => work("update", String::new()), Some(Act::Find) => { let q = self.q.text(); if q.trim().len() > 1 && !ST.lock().unwrap().searching { search(q.trim().into()) } } Some(Act::Get(k)) => work("install", self.ids[k].clone()), Some(Act::Drop(k)) => self.sure = Some(self.ids[k].clone()), Some(Act::Yes(k)) => work("uninstall", self.ids[k].clone()), Some(Act::Open(k)) => { let id = &self.ids[k]; if good_id(id) { cx.cmds.push(Cmd::Full(format!("app:flatpak:{id}"))) } } None => return false } true }
+                match h { Some(Act::Box) => {} Some(Act::Update) => work("update", String::new()), Some(Act::Find) => { let q = self.q.text(); if q.trim().len() > 1 && !ST.lock().unwrap().searching { search(q.trim().into()) } } Some(Act::Get(k)) => work("install", self.ids[k].clone()), Some(Act::Drop(k)) => self.sure = Some(self.ids[k].clone()), Some(Act::Yes(k)) => work("uninstall", self.ids[k].clone()), Some(Act::Stop(i)) => { let id = ST.lock().unwrap().jobs.get(i).map(|j| j.id.clone()); if let Some(id) = id { cancel(&id) } } Some(Act::Again(i)) => retry(i), Some(Act::Clear) => clear_done(), Some(Act::Open(k)) => { let id = &self.ids[k]; if good_id(id) { cx.cmds.push(Cmd::Full(format!("app:flatpak:{id}"))) } } None => return false } true }
             Event::Key(k) if self.focus => { if k.code == key::ENTER { let q = self.q.text(); if q.trim().len() > 1 { search(q.trim().into()) } return true } self.q.key(k, cx) }
             Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Wheel { dy, .. } => { self.scroll += dy; true }
-            Event::Tick => { let s = ST.lock().unwrap(); s.busy.is_some() || s.searching || !s.looked } _ => false }
+            Event::Tick => { let s = ST.lock().unwrap(); s.running || s.searching || !s.looked } _ => false }
     }
 }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the optional full browser: build/full/full.sfs (Chromium and what it needs, from Debian) and full.txt.
 # Run ./fetch.sh first. Run as root, so that files in the pack belong to root.
-set -e; cd "$(dirname "$0")"; REV=13 # raise this when the pack changes but Chromium does not, so Wisp offers the update
+set -e; cd "$(dirname "$0")"; REV=14 # raise this when the pack changes but Chromium does not, so Wisp offers the update
  KP=$(ls -d dl/x/linux-image-*); KV=${KP#dl/x/linux-image-}; S=src/full
 mkdir -p build dl/full; R=$(mktemp -d build/fullroot.XXXXXX); chmod 755 $R; mkdir -p $R/usr/{bin,sbin,lib,lib64}; for d in bin sbin lib lib64; do ln -s usr/$d $R/$d; done
 python3 $S/parts.py dl/full $R; CV=$(cat dl/full/chromium.version)
