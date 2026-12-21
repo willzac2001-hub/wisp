@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.19: smaller updates (21 December)
+- Every update was ~90 MB: update.rs already skips files whose checksum matches, but drivers.sfs (77 MB) got new timestamps each build so its checksum always changed. mksquashfs now uses -all-time 0 -mkfs-time 0 (tested: identical output). start.img (11 MB, holds the wisp binary) still changes every release.
+
 ## 0.20.18: why Steam goes black (21 December)
 - On the HP, Steam (installed fine) shows a black screen with the bar for about 8 s, then the browser: wisp-run's "nothing running for 10 s" exit, so Steam's process ended. The only clue was "error: app/com.valvesoftware.Steam/x86_64/master not installed" (what flatpak says when it looks in the system place, as Steam's self-restart does). Report now has: "== open ID" and "-- ID ended (status) after N s" around each launch, the installed apps per folder, Steam's bootstrap/console/stderr/cef logs and size from each home, and the X11 check from inside sway's view. Note: in memory mode Steam's own 300+ MB update lands in /ram/home and is lost at restart.
 

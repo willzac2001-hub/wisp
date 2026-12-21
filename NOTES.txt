@@ -1,1 +1,1 @@
-The hardware report now shows each Flathub app launch and how it ended, which apps are installed, Steam's own logs and the X11 check, to find why Steam goes black and drops back to the browser.
+Smaller updates: the 77 MB driver pack is now built the same way every time, so updates skip it unless the drivers really change. This update still fetches it once; after that most updates are about 11 MB.
