@@ -52,6 +52,12 @@ case $1 in
     if [ -z "$FL" ]; then space && { mountpoint -q $DATA || [ -e /run/disk ]; } || { echo "no apps need Wisp's extra space"; exit 6; }; FL=$DATA/flatpak; H=$DATA/home; [ -n "$p" ] && H=/proc/$p/root/home/wisp
       [ -n "$S" ] || for a in $DATA /usb/wisp; do [ -f "$a/apps/flatpak.sfs" ] && { S=$a/apps/flatpak.sfs; break; }; done; fi
     [ -n "$S" ] || { echo "no Flatpak isn't installed"; exit 5; }
+    # Which branch to open: from the app's "current" link, or any branch that finished installing. Written to the log, and a
+    # half-installed app (a download stopped part-way) says so instead of Flatpak's puzzling "master not installed".
+    if [ "$1" = run ] && [ -n "$2" ] && [ "${2#*//}" = "$2" ]; then a=$FL/app/$2; br=$(readlink $a/current 2>/dev/null); br=${br##*/}; [ -n "$br" ] && [ -e $a/x86_64/$br/active ] || br=
+      [ -n "$br" ] || for d in $a/x86_64/*; do [ -e $d/active ] && { br=${d##*/}; break; }; done
+      echo "opening $2, branch ${br:-none}, from $FL: $(ls -A $a $a/x86_64 $a/x86_64/* 2>&1 | tr '\n' ' ' | cut -c1-400)"
+      [ -n "$br" ] || { echo "no $2 isn't fully installed: remove it in Flathub apps and install it again"; exit 8; }; a=$2; shift 2; set -- run "$a//$br" "$@"; fi
     for d in $FL $H $H/.local $H/.local/share $H/.local/share/flatpak; do [ -d $d ] || { mkdir -p $d; chown 1000:1000 $d; }; done
     [ -s $FL/.machine-id ] || tr -d '-' < /proc/sys/kernel/random/uuid > $FL/.machine-id
     unset LD_LIBRARY_PATH; modprobe loop 2>/dev/null

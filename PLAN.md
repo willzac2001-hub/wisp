@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.20: open the branch that's installed (21 December)
+- 0.20.18 report: "== open com.ktechpit.whatsie … error: app/…/master not installed, exit 1 after 2 s", though app/com.ktechpit.whatsie exists in /data/flatpak (Steam too). Tested locally that FLATPAK_SYSTEM_DIR=user dir is not the cause. `full fp run ID` now resolves the branch itself (current link, else any x86_64/BRANCH/active), logs what it sees, runs ID//BRANCH, and exits 8 with "isn't fully installed" if no branch finished (whatsie's installs were all killed by the 0.20.15 watchdog).
+
 ## 0.20.19: smaller updates (21 December)
 - Every update was ~90 MB: update.rs already skips files whose checksum matches, but drivers.sfs (77 MB) got new timestamps each build so its checksum always changed. mksquashfs now uses -all-time 0 -mkfs-time 0 (tested: identical output). start.img (11 MB, holds the wisp binary) still changes every release.
 

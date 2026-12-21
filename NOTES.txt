@@ -1,1 +1,1 @@
-Smaller updates: the 77 MB driver pack is now built the same way every time, so updates skip it unless the drivers really change. This update still fetches it once; after that most updates are about 11 MB.
+Flathub apps: Wisp now finds which version of an app is installed before opening it, instead of Flatpak guessing (its "master not installed" error). An app whose download stopped part-way now says to reinstall it. Smaller updates from 0.20.19 included.
