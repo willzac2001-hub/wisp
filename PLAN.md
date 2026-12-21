@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.16: the watchdog was wrong, and a connection test (21 December)
+- Every install "stalled" after "Installing runtime/…GL.default": flatpak --noninteractive prints one line per ref and nothing while pulling, so 0.20.15's watchdog (no output for 120 s) killed downloads that were still running (GL.default is ~150 MB; on a hotspot that's minutes). Now the watchdog reads rx_bytes of every card every 5 s; moving = 32 KB+ arrived. The job line shows MB downloaded and KB/s.
+- nettest.rs: Settings > Wi-Fi and network > Test the connection: 20 pings to the router, 30 to 1.1.1.1 (average, slowest, loss), DNS lookup time for dl.flathub.org, 20 s download from speed.cloudflare.com counted per second (a reader thread so stalls still tick), average/best Mbit/s, seconds with nothing and the longest run, a verdict; saved to Documents/Wisp connection test.txt.
+
 ## 0.20.15: Flathub queue, hotspots, size of full apps (21 December)
 - HP on a phone hotspot couldn't download anything from Flathub, and a stuck install locked the window (busy hid every button, no queue). flathub.rs: jobs queue (Wait/Run/Done/Fail), one runner thread, Cancel (SIGTERM to the process group; spawned with process_group(0)), Retry, Clear finished; a watchdog stops a job with no output for 120 s; every install/update/remove and its errors go to /tmp/flatpak.log.
 - init: net.ipv4.tcp_mtu_probing=1, tcp_base_mss=1024: hotspots that drop full-size packets (pages load, big downloads hang) get a size that works.

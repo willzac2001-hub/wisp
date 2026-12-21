@@ -60,7 +60,12 @@ fn run(job: &Job) -> (bool, String) {
     let mut ch = match fp(&args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).process_group(0).spawn() { Ok(c) => c, Err(e) => { log(&e.to_string()); return (false, format!("Couldn't start: {e}")) } };
     let pid = ch.id() as i32; ST.lock().unwrap().pid = pid;
     let last = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())); let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    { let (last, done) = (last.clone(), done.clone()); std::thread::spawn(move || { while !done.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_secs(5)); if last.lock().unwrap().elapsed() > std::time::Duration::from_secs(120) { log("-- nothing moved for 2 minutes, stopping it"); unsafe { libc::kill(-pid, libc::SIGTERM); } ST.lock().unwrap().err = "stalled".into(); break } } }); }
+    // Flatpak prints nothing while it downloads, so "moving" means data still arriving over the network (all cards
+    // together), and the line under the app shows how much and how fast.
+    { let (last, done) = (last.clone(), done.clone()); std::thread::spawn(move || { let start = rx(); let mut prev = start; let mut quiet = 0u64;
+        while !done.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_secs(5)); let now = rx(); let got = now.saturating_sub(prev); prev = now;
+            if got > 32 * 1024 { *last.lock().unwrap() = std::time::Instant::now(); quiet = 0; let total = now.saturating_sub(start) as f64 / 1e6; let mut s = ST.lock().unwrap(); if let Some(j) = s.jobs.iter_mut().find(|j| j.st == Js::Run) { let head = j.line.split("  ·  ").next().unwrap_or("").to_string(); j.line = format!("{head}  ·  {total:.0} MB downloaded, {:.0} KB/s", got as f64 / 5.0 / 1024.0) } drop(s); wake() } else { quiet += 5 }
+            if last.lock().unwrap().elapsed() > std::time::Duration::from_secs(120) { log(&format!("-- nothing arrived for 2 minutes ({} MB in all), stopping it", now.saturating_sub(start) / 1_000_000)); unsafe { libc::kill(-pid, libc::SIGTERM); } ST.lock().unwrap().err = "stalled".into(); break } } }); }
     let mut err = ch.stderr.take().unwrap(); let l2 = last.clone(); let eh = std::thread::spawn(move || { let mut t = String::new(); let mut b = [0u8; 4096]; loop { let n = err.read(&mut b).unwrap_or(0); if n == 0 { break } *l2.lock().unwrap() = std::time::Instant::now(); t.push_str(&String::from_utf8_lossy(&b[..n])); } t });
     let mut out = ch.stdout.take().unwrap(); let mut b = [0u8; 4096]; let mut pend = String::new(); let mut prev = String::new();
     loop { let n = out.read(&mut b).unwrap_or(0); if n == 0 { break } pend.push_str(&String::from_utf8_lossy(&b[..n]));
@@ -69,9 +74,11 @@ fn run(job: &Job) -> (bool, String) {
     let st = ch.wait(); done.store(true, std::sync::atomic::Ordering::Relaxed); let e = eh.join().unwrap_or_default(); for l in e.lines().filter(|l| !l.trim().is_empty()) { log(l) }
     let good = st.map_or(false, |s| s.success()); if good { log("-- done"); return (true, String::new()) }
     let stalled = { let mut s = ST.lock().unwrap(); let x = s.err == "stalled"; if x { s.err.clear() } x };
-    let why = if stalled { "The download stopped moving for 2 minutes. Press Retry: it carries on from what it already has.".to_string() } else { let l = e.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("it stopped early").trim().trim_start_matches("error:").trim().to_string(); format!("Couldn't {} it: {l}", job.what) };
+    let why = if stalled { "Nothing arrived over the network for 2 minutes. Press Retry: it carries on from what it already has. Settings > Wi-Fi and network > Test the connection shows whether the connection keeps dropping.".to_string() } else { let l = e.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("it stopped early").trim().trim_start_matches("error:").trim().to_string(); format!("Couldn't {} it: {l}", job.what) };
     log(&format!("-- failed: {why}")); (false, why)
 }
+/// Bytes received by every network card so far.
+fn rx() -> u64 { std::fs::read_dir("/sys/class/net").map(|r| r.flatten().filter(|e| e.file_name() != "lo").filter_map(|e| std::fs::read_to_string(e.path().join("statistics/rx_bytes")).ok()?.trim().parse::<u64>().ok()).sum()).unwrap_or(0) }
 fn cancel(id: &str) { let mut s = ST.lock().unwrap(); let mut kill = false; s.jobs.retain(|j| !(j.id == id && j.st == Js::Wait)); if s.jobs.iter().any(|j| j.id == id && j.st == Js::Run) { kill = true; s.cancel = true } let pid = s.pid; drop(s); if kill && pid > 0 { unsafe { libc::kill(-pid, libc::SIGTERM); } } wake() }
 fn retry(i: usize) { let j = ST.lock().unwrap().jobs.get(i).cloned(); if let Some(j) = j { work(j.what, j.id) } }
 fn clear_done() { ST.lock().unwrap().jobs.retain(|j| matches!(j.st, Js::Wait | Js::Run)); wake() }

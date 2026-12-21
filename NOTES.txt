@@ -1,5 +1,2 @@
-Flathub downloads queue: press Install on as many apps as you like. They download one at a time, each with Cancel, and a failed one shows why and has Retry. A download that stops moving for 2 minutes is stopped instead of hanging for ever, and the window never locks up.
-Mobile data and phone hotspots: big downloads that used to stall part-way should now get through.
-New setting: Settings > Screen and power > Size of full apps, for the full browser and Flathub apps on their own.
-Installs and the X11 helper are now recorded in the logs, so the hardware report shows what went wrong.
-Update the full browser after updating Wisp.
+Flathub downloads no longer get stopped while they're still going: Flatpak prints nothing during a download, so Wisp now watches the data actually arriving, and shows how much has come and how fast.
+New: Settings > Wi-Fi and network > Test the connection. Pings the router and the internet, times a lookup, downloads for 20 seconds and counts every second nothing arrived, then gives a plain verdict. Saved to Documents.
