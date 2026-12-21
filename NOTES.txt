@@ -1,1 +1,1 @@
-New setting: Settings > Updates > Tell me as soon as a new version is out. Looks every 10 minutes and pops up a note when one is ready. Nothing installs until you say so.
+The hardware report now shows each Flathub app launch and how it ended, which apps are installed, Steam's own logs and the X11 check, to find why Steam goes black and drops back to the browser.

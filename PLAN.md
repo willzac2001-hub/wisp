@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.18: why Steam goes black (21 December)
+- On the HP, Steam (installed fine) shows a black screen with the bar for about 8 s, then the browser: wisp-run's "nothing running for 10 s" exit, so Steam's process ended. The only clue was "error: app/com.valvesoftware.Steam/x86_64/master not installed" (what flatpak says when it looks in the system place, as Steam's self-restart does). Report now has: "== open ID" and "-- ID ended (status) after N s" around each launch, the installed apps per folder, Steam's bootstrap/console/stderr/cef logs and size from each home, and the X11 check from inside sway's view. Note: in memory mode Steam's own 300+ MB update lands in /ram/home and is lost at restart.
+
 ## 0.20.17: tell me when a version is out (21 December)
 - Will wants to know when a build has finished. update::often(): with update_often on, every 10 minutes (from the desktop tick) reads update.txt from the latest release (a few hundred bytes; latest only moves once the release is published) and, once per version (update_told), shows a note via NEWS polled by the desktop. Settings > Updates option, off by default.
 
