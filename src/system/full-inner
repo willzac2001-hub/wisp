@@ -8,7 +8,9 @@ for t in tmp run var/tmp var/lib var/cache var/log; do mount -t tmpfs -o mode=75
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $F/dev/shm 2>/dev/null || { mkdir -p $F/dev/shm; mount -t tmpfs -o mode=1777 tmpfs $F/dev/shm; }
 # Flathub apps, so `full fp run` can reach them while this is open (they're kept outside the home folder, which may be copied to memory).
 # (made here if it isn't there yet: an app installed while this is open has nowhere else to go)
-b=; if [ -e /run/safe.open ]; then b=/safe; elif [ -e /run/disk ]; then b=/disk/data; elif mountpoint -q /data; then b=/data; fi
+# Always the extra space itself, never the safe: installing (`full fp` without this screen) uses /data/flatpak too, and with
+# the safe open this used to point at /safe/flatpak, so apps installed fine but "weren't installed" when opened.
+b=; if [ -e /run/disk ]; then b=/disk/data; elif mountpoint -q /data; then b=/data; fi
 [ -n "$b" ] && mkdir -p $b/flatpak && chown 1000:1000 $b/flatpak && mkdir -p $F/run/flatpak && mount --bind $b/flatpak $F/run/flatpak
 [ -n "$APP" ] && { n=$(basename "$APP" .sfs); mkdir -p $F/run/app/$n; mount -t squashfs -o loop,ro,nosuid,nodev "$APP" $F/run/app/$n; }
 mkdir -p $F/run/host; mount --bind /etc $F/run/host; ln -s host/resolv.conf $F/run/resolv.conf; echo '127.0.0.1 localhost wisp' > $F/run/hosts; ln -s "../usr/share/zoneinfo/${TZ:-Europe/London}" $F/run/localtime

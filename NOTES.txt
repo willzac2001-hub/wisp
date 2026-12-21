@@ -1,1 +1,1 @@
-Flathub apps: Wisp now finds which version of an app is installed before opening it, instead of Flatpak guessing (its "master not installed" error). An app whose download stopped part-way now says to reinstall it. Smaller updates from 0.20.19 included.
+Flathub apps open again when your safe is open: the full browser was looking for apps in the safe while they're installed in Wisp's extra space.

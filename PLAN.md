@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.21: the real cause (21 December)
+- 0.20.20's log: "from /proc/PID/root/run/flatpak: no app/com.valvesoftware.Steam", while /data/flatpak/app has Steam and whatsie. The HP has the encrypted safe open (dm-0 at /safe), and full-inner bound /safe/flatpak as the screen's /run/flatpak, while installing without the screen open uses $DATA/flatpak. full-inner now always uses /disk/data or /data (apps are gigabytes and don't belong in the safe; their own data lives in the home folder, which is in the safe).
+
 ## 0.20.20: open the branch that's installed (21 December)
 - 0.20.18 report: "== open com.ktechpit.whatsie … error: app/…/master not installed, exit 1 after 2 s", though app/com.ktechpit.whatsie exists in /data/flatpak (Steam too). Tested locally that FLATPAK_SYSTEM_DIR=user dir is not the cause. `full fp run ID` now resolves the branch itself (current link, else any x86_64/BRANCH/active), logs what it sees, runs ID//BRANCH, and exits 8 with "isn't fully installed" if no branch finished (whatsie's installs were all killed by the 0.20.15 watchdog).
 
