@@ -1,1 +1,1 @@
-Flathub apps open again when your safe is open: the full browser was looking for apps in the safe while they're installed in Wisp's extra space.
+Your Flathub apps now appear in the Apps window with an Open button, so Steam, whatsie and the rest open in one tap. Wisp remembers the list between starts.

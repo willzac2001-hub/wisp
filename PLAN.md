@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.22: Flathub apps in the Apps window (21 December)
+- 0.20.21 worked on the HP: whatsie opens and Steam updated itself (its first window waits for a 505 MB bootstrap download, hence the black screen). Apps window now has "Your Flathub apps" (flathub::mine(): settings key flathub_mine remembers id/name, refreshed once a run and after installs) with Open -> Cmd::Full("app:flatpak:ID"), plus a "Find more" card for the Flathub window.
+
 ## 0.20.21: the real cause (21 December)
 - 0.20.20's log: "from /proc/PID/root/run/flatpak: no app/com.valvesoftware.Steam", while /data/flatpak/app has Steam and whatsie. The HP has the encrypted safe open (dm-0 at /safe), and full-inner bound /safe/flatpak as the screen's /run/flatpak, while installing without the screen open uses $DATA/flatpak. full-inner now always uses /disk/data or /data (apps are gigabytes and don't belong in the safe; their own data lives in the home folder, which is in the safe).
 
