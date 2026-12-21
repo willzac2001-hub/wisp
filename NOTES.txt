@@ -1,2 +1,1 @@
-Flathub downloads no longer get stopped while they're still going: Flatpak prints nothing during a download, so Wisp now watches the data actually arriving, and shows how much has come and how fast.
-New: Settings > Wi-Fi and network > Test the connection. Pings the router and the internet, times a lookup, downloads for 20 seconds and counts every second nothing arrived, then gives a plain verdict. Saved to Documents.
+New setting: Settings > Updates > Tell me as soon as a new version is out. Looks every 10 minutes and pops up a note when one is ready. Nothing installs until you say so.

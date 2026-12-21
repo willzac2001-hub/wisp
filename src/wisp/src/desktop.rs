@@ -127,7 +127,7 @@ impl Desktop {
         if let Some(t) = crate::net::watch::alarm() { self.say(t); ch = true }
         for i in (0..self.wins.len()).rev() { self.guard(i, |w, cx| w.background(cx)); }
         // the desktop has been up a little while, so this version starts properly
-        if !self.ok && self.btick > 8 { self.ok = true; if let Some(t) = boot::settle() { self.say(t); ch = true } } if self.btick % 60 == 40 && self.online { update::daily(&self.up) }
+        if !self.ok && self.btick > 8 { self.ok = true; if let Some(t) = boot::settle() { self.say(t); ch = true } } if self.btick % 60 == 40 && self.online { update::daily(&self.up); update::often() } if let Some(m) = update::NEWS.lock().unwrap().take() { self.say(m); ch = true }
         if !self.told { let v = self.up.lock().unwrap().news.as_ref().map(|n| n.version.clone()); if let Some(v) = v { self.told = true; self.say(format!("Wisp {v} is available. See Settings, Updates.")); ch = true } }
         let b = settings::num("blank").unwrap_or(10) as u64; if !self.dark && b > 0 && self.last.elapsed().as_secs() > b * 60 { self.dark = true; ch = true }
         ch |= self.tick_wins(); ch |= self.to_app(&Event::Tick); self.run_cmds(); ch

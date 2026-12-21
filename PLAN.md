@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.17: tell me when a version is out (21 December)
+- Will wants to know when a build has finished. update::often(): with update_often on, every 10 minutes (from the desktop tick) reads update.txt from the latest release (a few hundred bytes; latest only moves once the release is published) and, once per version (update_told), shows a note via NEWS polled by the desktop. Settings > Updates option, off by default.
+
 ## 0.20.16: the watchdog was wrong, and a connection test (21 December)
 - Every install "stalled" after "Installing runtime/…GL.default": flatpak --noninteractive prints one line per ref and nothing while pulling, so 0.20.15's watchdog (no output for 120 s) killed downloads that were still running (GL.default is ~150 MB; on a hotspot that's minutes). Now the watchdog reads rx_bytes of every card every 5 s; moving = 32 KB+ arrived. The job line shows MB downloaded and KB/s.
 - nettest.rs: Settings > Wi-Fi and network > Test the connection: 20 pings to the router, 30 to 1.1.1.1 (average, slowest, loss), DNS lookup time for dl.flathub.org, 20 s download from speed.cloudflare.com counted per second (a reader thread so stalls still tick), average/best Mbit/s, seconds with nothing and the longest run, a verdict; saved to Documents/Wisp connection test.txt.
