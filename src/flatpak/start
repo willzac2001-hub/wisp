@@ -1,6 +1,9 @@
 #!/bin/sh
 # Inside the Flatpak add-on, as the wisp user. Arguments go to flatpak, with a D-Bus session of its own (installing and most
 # apps need one). Only English translations are fetched, which saves a lot of space.
+# Apps that restart themselves (Steam does, after its first run) call plain "flatpak run", which looks in the system-wide
+# place; Wisp keeps apps only in the user's, so both point at the same folder.
+export FLATPAK_SYSTEM_DIR=/home/wisp/.local/share/flatpak
 export PATH=/usr/bin:/usr/sbin HOME=/home/wisp XDG_DATA_DIRS=/home/wisp/.local/share/flatpak/exports/share:/usr/share XDG_CONFIG_HOME=/home/wisp/.config XDG_CACHE_HOME=/home/wisp/.cache LANG=C.UTF-8
 flatpak --user remote-add --if-not-exists flathub /usr/lib/wisp/flathub.flatpakrepo >/dev/null 2>&1
 [ -n "$(flatpak --user config --get languages 2>/dev/null)" ] || flatpak --user config --set languages en >/dev/null 2>&1

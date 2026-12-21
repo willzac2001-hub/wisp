@@ -44,13 +44,13 @@ pub fn is_bt() -> bool { chosen().map_or(false, |o| o.bt.is_some()) }
 /// Wisp's own sounds (src/system/sfx.py): "start", "off", "note", "plug", "unplug", "error". Quiet when they're switched off,
 /// the volume is at zero, or there's no sound card yet.
 pub fn play(name: &str) -> Option<std::process::Child> { use crate::settings::num; if num("sounds").unwrap_or(1) == 0 || name == "start" && num("sound_start").unwrap_or(1) == 0 || !ready() || volume() == Some(0) { return None }
-    let p = format!("/drv/tools/sfx/{name}.wav"); if !std::path::Path::new(&p).exists() { return None } let o = chosen()?; bt_tool("aplay", &["-q", "-D", &o.alsa(), &p]).spawn().ok() }
+    let p = format!("/drv/tools/sfx/{name}.wav"); if !std::path::Path::new(&p).exists() { return None } let o = chosen()?; bt_tool("aplay", &["-q", "--buffer-time=200000", "--period-time=50000", "-D", &o.alsa(), &p]).spawn().ok() }
 /// Play one and let it run on by itself.
 pub fn chirp(name: &str) { if let Some(mut c) = play(name) { std::thread::spawn(move || { let _ = c.wait(); }); } }
 /// Play one and wait for it to finish (up to 2 seconds), for shutting down.
 pub fn play_wait(name: &str) { if let Some(mut c) = play(name) { for _ in 0..40 { if c.try_wait().ok().flatten().is_some() { return } std::thread::sleep(Duration::from_millis(50)) } let _ = c.kill(); } }
 /// A short chime, so you can hear where sound is going.
-pub fn test() -> Result<(), String> { let o = chosen().ok_or("no sound card")?; if volume() == Some(0) { set_volume(40) } let d = o.alsa(); bt_tool("aplay", &["-q", "-D", &d, "/drv/tools/chime.wav"]).spawn().map(|mut c| { std::thread::spawn(move || { let _ = c.wait(); }); }).map_err(|e| e.to_string()) }
+pub fn test() -> Result<(), String> { let o = chosen().ok_or("no sound card")?; if volume() == Some(0) { set_volume(40) } let d = o.alsa(); bt_tool("aplay", &["-q", "--buffer-time=200000", "--period-time=50000", "-D", &d, "/drv/tools/chime.wav"]).spawn().map(|mut c| { std::thread::spawn(move || { let _ = c.wait(); }); }).map_err(|e| e.to_string()) }
 #[cfg(test)]
 mod tests { use super::*;
     #[test] fn sound_outs_named() { let cards = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0x6001108000 irq 147\n 1 [Device         ]: USB-Audio - USB Audio Device\n"; let pcm = "00-00: ALC285 Analog : ALC285 Analog : playback 1 : capture 1\n00-03: HDMI 0 : HDMI 0 : playback 1\n00-07: HDMI 1 : HDMI 1 : playback 1\n01-00: USB Audio : USB Audio : playback 1 : capture 1\n";

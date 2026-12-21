@@ -42,4 +42,4 @@ setpriv --reuid 1000 --regid 1000 --init-groups env -i HOME=/home/wisp USER=wisp
 ls /dev/dri/renderD* >/dev/null 2>&1 && soft= || soft=WLR_RENDERER=pixman; t0=$(cut -d. -f1 /proc/uptime)
 desk $soft
 r=$?; if [ $r -gt 1 ] && [ -z "$soft" ] && [ $(($(cut -d. -f1 /proc/uptime) - t0)) -lt 60 ]; then say "ended $r, trying again without the graphics chip"; pkill -9 -u 1000; sleep 1; desk WLR_RENDERER=pixman; r=$?; fi
-say "ended $r"; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2 2>/dev/null; [ -f /tmp/app.log ] && { echo "== app"; tail -n 60 /tmp/app.log; } >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r
+say "ended $r"; { echo "== X11 apps"; ls -la /tmp/.X11-unix; ls -la /usr/bin/Xwayland /usr/bin/xkbcomp; ldd /usr/bin/Xwayland 2>&1 | grep -i "not found"; grep -i xwayland /run/wisp/log | tail -n 20; } >&2 2>&1; cat /run/wisp/log >&2; tail -n 40 /tmp/chromium.log >&2 2>/dev/null; [ -f /tmp/app.log ] && { echo "== app"; tail -n 60 /tmp/app.log; } >&2; kill $s; udevadm control --exit 2>/dev/null; exit $r

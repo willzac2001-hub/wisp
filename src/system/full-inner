@@ -17,6 +17,6 @@ C=/data/cache; [ -e /run/disk ] && C=/disk/data/cache; [ -e /run/safe.open ] && 
 { [ -e /run/disk ] || [ -e /run/own ]; } && mkdir -p $C && chown 1000:1000 $C && mkdir -p $F/run/cache && mount --bind $C $F/run/cache
 mkdir -p $D/home/Documents; [ "$D" = /ram ] || chown -R 1000:1000 $D/home; chown 1000:1000 $D/home; chmod 700 $D/home; mount --bind $D/home $F/home/wisp
 # Sound chosen in Wisp's Settings, when it isn't the built-in speakers.
-if [ -n "$WISP_SOUND" ]; then printf '# made by Wisp\npcm.!default { type plug; slave.pcm "dmix:%s,%s" }\n' ${WISP_SOUND%,*} ${WISP_SOUND#*,} > $D/home/.asoundrc; chown 1000:1000 $D/home/.asoundrc; elif grep -q "made by Wisp" $D/home/.asoundrc 2>/dev/null; then rm -f $D/home/.asoundrc; fi
+if [ -n "$WISP_SOUND" ]; then printf '# made by Wisp\npcm.!default { type plug; slave.pcm "wispout" }\npcm.wispout { type dmix; ipc_key 4281; ipc_perm 0666; slave { pcm "hw:%s,%s"; rate 48000; period_size 1024; buffer_size 8192 } }\n' ${WISP_SOUND%,*} ${WISP_SOUND#*,} > $D/home/.asoundrc; chown 1000:1000 $D/home/.asoundrc; elif grep -q "made by Wisp" $D/home/.asoundrc 2>/dev/null; then rm -f $D/home/.asoundrc; fi
 [ -d "$DOCS" ] && mount --bind "$DOCS" $F/home/wisp/Documents
 cd $F && mount --move . / && exec chroot . /usr/lib/wisp/start

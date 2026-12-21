@@ -112,6 +112,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.14: desktop report of 21 December
+- Scale: Will's Wisp scale is 150%; floor gave sway 1x + Chromium 1.5, so pages looked "1440p" and GTK dialogs (the file picker) were 4K-tiny. Now ceil: sway 2x, Chromium 0.75.
+- Steam: "Restarting app due to finalize sandbox tuning" then "opening repo /var/lib/flatpak/repo: No such file": the restart uses a system-wide `flatpak run`. The add-on's start sets FLATPAK_SYSTEM_DIR to the user folder. Flatpak add-on REV 3.
+- LibreOffice "Failed to open display", VS Code black: X11 clients still fail. Not solved; start now logs /tmp/.X11-unix, Xwayland and xkbcomp presence, missing libraries and sway's xwayland lines at the end of each session.
+- Sound "crunches": aplay gets --buffer-time 200 ms / --period-time 50 ms; the browser's asoundrc is a named dmix at 48 kHz, period 1024, buffer 8192. Pack REV 13.
+
 ## 0.20.13: switching between apps (20 December)
 - VLC opened (so 0.20.10's Xwayland fix works), but there was no way back to it: every window was full screen with nothing to pick from. sway now uses `workspace_layout tabbed`: Chromium and Flathub apps share workspace 1 as tabs along the top, coloured from the bar's colours. Alt+Tab / Alt+Shift+Tab = focus next/prev, Super+W = kill the app in front. start's envsubst now replaces every occurrence (/g) and WISP_BAR_HI, which it never did. Pack REV 12.
 

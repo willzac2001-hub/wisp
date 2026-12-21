@@ -1,1 +1,5 @@
-In the full browser, open apps now sit as tabs along the top, like a taskbar: click one to switch to it, or press Alt+Tab. Super+W closes just the app in front. Update the full browser after updating Wisp.
+Full browser size: at in-between sizes like 150%, the screen now rounds up instead of down, so file pickers, dialogs and apps aren't tiny on a 4K screen, while web pages stay at your chosen size.
+Steam: it restarts itself after its first run, and that restart couldn't find it. Fixed.
+Sound: bigger sound buffers for Wisp's own sounds and the full browser, so playback doesn't crackle when the PC is busy.
+The report now says whether the X11 helper (Xwayland) is there and working.
+Update the full browser and the Flathub add-on after updating Wisp.

@@ -3,7 +3,7 @@
 # Flatpak with what it needs (bubblewrap, gpg, D-Bus), so apps from Flathub can be installed and opened in the full
 # browser's screen. The apps themselves go in Wisp's extra space, in ~/.local/share/flatpak. src/apps/flatpak-run starts it.
 # Run as root, after build-apps.sh if that's run at all.
-set -e; cd "$(dirname "$0")"; REV=2 # raise this when the add-on changes but Flatpak does not
+set -e; cd "$(dirname "$0")"; REV=3 # raise this when the add-on changes but Flatpak does not
 S=src/flatpak; O=build/apps; mkdir -p $O dl/flatpak; R=$(mktemp -d build/fproot.XXXXXX); chmod 755 $R; mkdir -p $R/usr/{bin,sbin,lib,lib64}; for d in bin sbin lib lib64; do ln -s usr/$d $R/$d; done
 python3 src/full/parts.py dl/flatpak $R $S/want $S/skip flatpak; V=$(cut -d- -f1 dl/flatpak/flatpak.version)
 mkdir -p $R/usr/lib/wisp   # only usr and etc are used: src/system/full builds the rest of the root around them
