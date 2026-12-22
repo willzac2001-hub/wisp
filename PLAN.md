@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.26: volume keys in the browser, side by side (22 December)
+- wisp-keys sends "vol up|down|mute" down ~/.wisp-out (falls back to wisp-sound): main.rs session loop calls full::vol_key (full::set_volume, so Bluetooth works) and full::status writes a 4th line "Volume N%" for 3 s, which wisp-bar (now every 0.3 s) puts before the network. sway: Super+Left/Right = layout splith + move, Super+Up/Down = layout tabbed. Pack REV 15.
+
 ## 0.20.25: memory explained (22 December)
 - Will saw 4-5 GB "in use" with Wisp itself at 50 MB. perf::mem_split(): programs = used minus what /ram holds (statvfs, only when /ram is mounted), the stick copy, and reclaimable cache (Cached+Buffers+SReclaimable-Shmem). Memory graph caption and the report's Memory line show it.
 

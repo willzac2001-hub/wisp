@@ -99,9 +99,13 @@ pub fn clip_out() -> Option<String> { let _ = std::fs::remove_file("/run/wisp-cl
 pub fn tell(m: &str) -> bool { pipe(".wisp-in", 1).map_or(false, |mut f| f.write_all(format!("{}\n", m.replace('\n', " ")).as_bytes()).is_ok()) }
 /// What the bar at the bottom of the full browser shows, one thing a line: Wi-Fi, battery, clock. It's kept in memory, where
 /// the browser's side can read it but not change it.
+/// Shown on the browser's bar for a few seconds after the volume changes there.
+pub static VOL_SHOWN: std::sync::Mutex<Option<(i64, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// A volume key pressed in the browser: Wisp changes it (so Bluetooth headphones work too) and the bar shows the new level.
+pub fn vol_key(k: &str) { let Some(v) = volume() else { return }; static HUSH: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(40); let n = match k { "up" => (v + 5).min(100), "down" => (v - 5).max(0), _ => if v > 0 { HUSH.store(v, std::sync::atomic::Ordering::Relaxed); 0 } else { HUSH.load(std::sync::atomic::Ordering::Relaxed).max(20) } }; set_volume(n); *VOL_SHOWN.lock().unwrap() = Some((n, std::time::Instant::now())) }
 pub fn status(was: &mut String) {
     let i = crate::power::info(); let net = match &i.wifi { Some((n, d, _)) => format!("{n}{}", if *d != 0 && *d < -75 { " (weak)" } else { "" }), None => if settings::online() { "Online".into() } else { "Offline".into() } };
-    let net: String = net.chars().filter(|c| !c.is_control()).take(24).collect(); let bat = i.bat.as_ref().map_or(String::new(), |b| format!("{}%{}", b.pct, if b.status == "Charging" { " charging" } else { "" })); let t = format!("{net}\n{bat}\n{}   {}\n", crate::clock::date(), crate::clock::hm());
+    let net: String = net.chars().filter(|c| !c.is_control()).take(24).collect(); let bat = i.bat.as_ref().map_or(String::new(), |b| format!("{}%{}", b.pct, if b.status == "Charging" { " charging" } else { "" })); let vol = match *VOL_SHOWN.lock().unwrap() { Some((v, t)) if t.elapsed().as_secs() < 3 => if v == 0 { "Sound off".to_string() } else { format!("Volume {v}%{}", if crate::sound::is_bt() { " (Bluetooth)" } else { "" }) }, _ => String::new() }; let t = format!("{net}\n{bat}\n{}   {}\n{vol}\n", crate::clock::date(), crate::clock::hm());
     if t != *was { let _ = std::fs::write("/etc/wisp-status.new", &t).and_then(|_| std::fs::rename("/etc/wisp-status.new", "/etc/wisp-status")); *was = t }
 }
 /// Listens for Super+Tab, or a click on the bar, in the browser. The answer is what to show: "flip", "pc" or "net".

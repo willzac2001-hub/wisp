@@ -116,7 +116,7 @@ fn run() -> i32 {
                 if safe::has_password() && (watch.locked() || watch.left()) && screen_no(1) { go = "lock".into(); break None }
                 if nap::DRIVER.load(Relaxed) == 1 { nap::DRIVER.store(2, Relaxed) }
                 if let Some(w) = nap::take() { if nap::decide(w) == nap::Do::Sleep { if safe::has_password() { if screen_no(1) { nap::ask(w); break None } } else { if ram::unsaved() && !files::away() { let _ = ram::save(); } if let Err(e) = nap::sleep(w) { d.say(format!("This PC couldn't go to sleep: {e}.")) } } } }
-                if let Some(w) = flip.pressed() { if let Some(t) = full::clip_out() { d.cx.clip = t } if screen_no(1) { go = w; break None } }
+                if let Some(k) = flip.pressed().and_then(|w| if let Some(k) = w.strip_prefix("vol ") { full::vol_key(k); full::status(&mut seen); due = Instant::now() + Duration::from_secs(1); None } else { Some(w) }) { let w = k; if let Some(t) = full::clip_out() { d.cx.clip = t } if screen_no(1) { go = w; break None } }
             }; power::hold(false); quiet_console();
             let mut tries = 0; scr = loop { if let Some(s) = Screen::open() { break s } tries += 1; if tries > 100 { return 11 } std::thread::sleep(Duration::from_millis(100)) }; scr.wake();
             if size != (scr.w, scr.h) { size = (scr.w, scr.h); c = Canvas::new(scr.w, scr.h); if settings::num("scale").unwrap_or(0) == 0 { SCALE.store(auto_scale(scr.h), Relaxed) } } inp = input::Input::new(scr.w, scr.h); d.cx.mouse = (inp.pos.0 as i32, inp.pos.1 as i32); d.back(m); match go.as_str() { "pc" => d.cx.cmds.push(Cmd::Perf(2)), "net" => d.cx.cmds.push(Cmd::SetPage(1)), "lock" => d.lock_now(), _ => {} } d.run_cmds(); redraw = true; tick = Instant::now(); continue

@@ -7,8 +7,8 @@ esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 cell() { printf '{"name":"%s","full_text":"%s","min_width":%s,"align":"%s","separator":false,"separator_block_width":0%s}' "$1" "$(esc "$2")" "$3" "$4" "$5"; }
 old=
 while :; do
-  net=; bat=; now=; { read -r net; read -r bat; read -r now; } 2>/dev/null < /run/host/wisp-status; [ -n "$now" ] || now=$(date '+%a %-d %b   %H:%M')
+  net=; bat=; now=; vol=; { read -r net; read -r bat; read -r now; read -r vol; } 2>/dev/null < /run/host/wisp-status; [ -n "$vol" ] && net="$vol      $net"; [ -n "$now" ] || now=$(date '+%a %-d %b   %H:%M')
   new="$net|$bat|$now"; if [ "$new" != "$old" ]; then old=$new; n=230; b=130; [ -n "$bat" ] || { n=350; b=10; }
     printf ',[%s,%s,%s,%s,%s]\n' "$(cell home '  ‹  Back to Wisp  ' 150 center ',"background":"#'$WISP_BAR_HI'"')" "$(cell gap ' ' $((w - 150 - 230 - 130 - 190)) left)" "$(cell net "$net  " $n right)" "$(cell bat "$bat  " $b right)" "$(cell clock "$now  " 190 right)"
-  fi; sleep 1
+  fi; sleep .3
 done

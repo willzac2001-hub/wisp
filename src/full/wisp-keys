@@ -2,4 +2,6 @@
 # Volume and brightness keys.
 b=$(ls -d /sys/class/backlight/* 2>/dev/null | head -n1); now=$(cat $b/brightness 2>/dev/null); top=$(cat $b/max_brightness 2>/dev/null)
 set_light() { [ -n "$top" ] || return; n=$((now + top * $1 / 100)); [ $n -gt $top ] && n=$top; [ $n -lt $((top / 50 + 1)) ] && n=$((top / 50 + 1)); echo $n > $b/brightness; }
-case $1 in up) wisp-sound 5%+;; down) wisp-sound 5%-;; mute) wisp-sound toggle;; bright) set_light 8;; dim) set_light -8;; esac
+# Volume goes through Wisp when it can, so it works the same for speakers and Bluetooth headphones and shows on the bar.
+to_wisp() { [ -p $HOME/.wisp-out ] && timeout 1 sh -c "echo vol $1 > \$HOME/.wisp-out"; }
+case $1 in up) to_wisp up || wisp-sound 5%+;; down) to_wisp down || wisp-sound 5%-;; mute) to_wisp mute || wisp-sound toggle;; bright) set_light 8;; dim) set_light -8;; esac

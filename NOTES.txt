@@ -1,1 +1,1 @@
-The Performance tab's memory graph now says what the total is made of: programs, and the copy of the stick held in memory when Wisp runs from memory. The hardware report shows the same, plus cache.
+In the full browser, the volume keys now go through Wisp, so they work for Bluetooth headphones too, and the new level shows on the bar for a few seconds. Two apps side by side: Super+Left or Super+Right puts the app on that half, Super+Up goes back to one at a time. The full browser pack updates for this.
