@@ -35,7 +35,7 @@ for f in bt network dhcp sticks safe full full-inner full-modprobe pyrun; do ins
 mkdir -p $R/etc/boot; cp src/system/boot/* $R/etc/boot/; cp /usr/share/grub/ascii.pf2 $R/etc/boot/unicode.pf2; $R/bin/wisp art $R/etc/boot
 printf 'blacklist nvme\nblacklist vmd\n' > $R/etc/modprobe.conf   # a PC's own drive is only ever opened on request
 echo 'root:x:0:0::/:/bin/sh' > $R/etc/passwd; echo 'root:x:0:' > $R/etc/group; : > $R/etc/resolv.conf; printf '%s\n' '$MODALIAS=.* 0:0 660 @modprobe -b "$MODALIAS"' '(null|zero|full|random|urandom|tty|ptmx) 0:0 666' 'dri/card.* 0:44 660' 'dri/render.* 0:106 666' 'snd/.* 0:29 660' > $R/etc/mdev.conf
-(cd $R && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -9 --check=crc32) > $O/start.img
+(cd $R && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | zstd -q -19 -T0) > $O/start.img   # zstd: the kernel unpacks it in about a tenth of the time xz took (0.07 s against 0.7 s), for 1.2 MB more
 mksquashfs $O/drv $O/drivers.sfs -noappend -all-root -comp xz -Xbcj x86 -b 1M -quiet -no-progress -all-time 0 -mkfs-time 0   # fixed times: the same drivers give the same file, so updates skip it
 E=$O/esp; mkdir -p $E/EFI/{BOOT,debian} $E/wisp $E/boot/grub $E/Documents $E/system
 cp $KP/boot/vmlinuz-$KV $E/wisp/linux; cp $O/start.img $O/drivers.sfs $E/wisp/

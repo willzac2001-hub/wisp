@@ -23,18 +23,18 @@ load; mdev -df 2>/dev/null &
 
 # On a PC's own drive, Wisp is a folder inside another Linux. Open that folder and nothing else.
 case "$opt" in *wisp.disk=*) u=${opt#*wisp.disk=}; u=${u%% *}; say 45 "Opening Wisp's folder"; modprobe -a nvme ahci ext4 2>/dev/null; mkdir -p /run/m /disk; n=0
-  while [ $n -lt 150 ]; do
+  while [ $n -lt 300 ]; do
     d=$(blkid 2>/dev/null | grep " UUID=\"$u\"" | head -n1 | cut -d: -f1)
     if [ -n "$d" ] && mount -t ext4 -o rw,noatime "$d" /run/m 2>/dev/null; then mount --bind /run/m/wisp /disk && mount --bind /disk/usb /usb && : > /run/disk; umount /run/m; break; fi
-    [ $((n % 10)) = 5 ] && load; usleep 100000; n=$((n+1))
+    [ $((n % 20)) = 10 ] && load; usleep 50000; n=$((n+1))
   done;;
 esac
 # Or Wisp has a whole drive of its own. Look for that one by its number.
 case "$opt" in *wisp.own=*) u=${opt#*wisp.own=}; u=${u%% *}; say 45 "Finding Wisp's drive"; modprobe -a vmd nvme ahci 2>/dev/null; n=0
-  while [ $n -lt 200 ]; do
+  while [ $n -lt 400 ]; do
     d=$(blkid 2>/dev/null | grep " UUID=\"$u\"" | head -n1 | cut -d: -f1)
     [ -n "$d" ] && mount -t vfat -o rw,noatime,uid=1000,gid=1000,flush,utf8=1,shortname=mixed,errors=continue "$d" /usb 2>/dev/null && { : > /run/own; break; }
-    [ $((n % 10)) = 5 ] && load; usleep 100000; n=$((n+1))
+    [ $((n % 20)) = 10 ] && load; usleep 50000; n=$((n+1))
   done;;
 esac
 # Otherwise find our stick by its name. Slow USB ports can take a few seconds to wake up.
@@ -60,13 +60,14 @@ say 85 "Opening your desktop"
 echo 1 > /proc/sys/net/ipv4/tcp_mtu_probing 2>/dev/null; echo 1024 > /proc/sys/net/ipv4/tcp_base_mss 2>/dev/null
 modprobe -a coretemp k10temp 2>/dev/null; modprobe efivarfs 2>/dev/null; [ -d /sys/firmware/efi/efivars ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
 # Keep the boot menu on the stick in step with this version.
-if [ -d /usb/boot/grub ]; then
+if [ -d /usb/boot/grub ]; then (   # in the background: the desktop doesn't wait for these writes and the sync
   put() { cmp -s "$1" "$2" || { mkdir -p "${2%/*}"; cp "$1" "$2.new" && sync && mv "$2.new" "$2"; }; }
   for f in theme.txt bg.png sel_c.png grub.cfg; do put /etc/boot/$f /usb/boot/grub/$f; done
   put /etc/boot/unicode.pf2 /usb/boot/grub/fonts/unicode.pf2
   put /etc/boot/grub.cfg /usb/EFI/debian/grub.cfg
-  [ -f /usb/boot/grub/grubenv ] || { printf '# GRUB Environment Block\nwait=5\npick=wisp\ntrial=0\n' > /tmp/env; while [ "$(wc -c < /tmp/env)" -lt 1024 ]; do printf '#' >> /tmp/env; done; cp /tmp/env /usb/boot/grub/grubenv; }
+  [ -f /usb/boot/grub/grubenv ] || { printf '# GRUB Environment Block\nwait=2\npick=wisp\ntrial=0\n' > /tmp/env; while [ "$(wc -c < /tmp/env)" -lt 1024 ]; do printf '#' >> /tmp/env; done; cp /tmp/env /usb/boot/grub/grubenv; }
   sync
+) >/dev/null 2>&1 &
 fi
 
 # Network and extra drivers come from the driver pack, after the screen is up.

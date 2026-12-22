@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.24: faster start-up (22 December)
+- Will: the loading screen seems the same speed everywhere. It is real (stages), but the boot menu waited 5 s on every PC. Default boot_wait now 2 (new "2 seconds" choice; grub.cfg, init's first grubenv, save_menu default; wisp calls boot::save_menu 20 s after start so existing sticks without a chosen wait move to 2). start.img now zstd -19 (tested on the real image: 0.08 s vs 0.68 s to unpack, 13.1 vs 11.9 MB; Debian kernel has RD_ZSTD; zstd added to the release runner). init's boot-menu sync + sync runs in the background. Drive search on wisp.disk/wisp.own polls every 50 ms.
+
 ## 0.20.23: Bluetooth audio never worked (22 December)
 - Will: headphones silent on Test sound, volume jumps back to default. Cause: Alpine's alsa.conf only loads /etc/alsa/conf.d etc., never datadir/alsa.conf.d, so /drv/tools/alsa/alsa.conf.d/20-bluealsa.conf was never read: "Unknown PCM bluealsa:DEV=..." for aplay, amixer (volume None) and the browser's alsaloop relay. Reproduced with Alpine's aplay here; build-os.sh now appends 20-bluealsa.conf to alsa.conf (then the error becomes the expected D-Bus one with no daemon). Test sound stderr goes to /tmp/sound.log; report's Sound section shows it and bluealsactl list-pcms.
 

@@ -140,7 +140,7 @@ const OPTS: &[Opt] = &[
     Opt { page: 6, title: "The PC's power button", key: "power_key", def: 0, vals: &[("Shuts down", 0), ("Asks first", 1), ("Does nothing", 2), ("Sleep", 3)], note: "" },
     Opt { page: 6, title: "Processor", key: "cpu_mode", def: 0, vals: &[("Balanced", 0), ("Fastest", 1), ("Save battery", 2)], note: "Does nothing on PCs that manage this themselves." },
     Opt { page: 7, title: "Clock", key: "clock12", def: 0, vals: &[("24-hour", 0), ("12-hour", 1)], note: "" },
-    Opt { page: 8, title: "Show the boot menu for", key: "boot_wait", def: 5, vals: &[("Skip it", 0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("Until I choose", -1)], note: "With Skip it, hold Shift or tap Esc while starting to see the menu." },
+    Opt { page: 8, title: "Show the boot menu for", key: "boot_wait", def: 2, vals: &[("Skip it", 0), ("2 seconds", 2), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("Until I choose", -1)], note: "With Skip it, hold Shift or tap Esc while starting to see the menu." },
     Opt { page: 8, title: "Start this if I don't choose", key: "boot_pick", def: 0, vals: &[("Wisp", 0), ("Whatever I used last", 1), ("Windows", 2), ("Linux", 3)], note: "" },
     Opt { page: 9, title: "Tell me as soon as a new version is out", key: "update_often", def: 0, vals: ONOFF, note: "Looks every 10 minutes while you're online and pops up a note when a new version is ready. Handy while Wisp is changing quickly." },
     Opt { page: 9, title: "Check for updates once a day", key: "update_auto", def: 1, vals: ONOFF, note: "It only tells you. Nothing installs until you say so." },

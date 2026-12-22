@@ -47,7 +47,7 @@ pub fn settle() -> Option<String> { if std::fs::read_to_string("/proc/cmdline").
 /// Pass the Boot menu page's choices on to the boot loader.
 /// Screen sizes for the start-up menu to try, best first; GRUB uses the first one the graphics card offers.
 pub fn res_list(n: i64) -> &'static str { match n { 1 => "3840x2160x32,2560x1600x32,2560x1440x32,1920x1200x32,1920x1080x32,1680x1050x32,1600x900x32,1366x768x32,1280x1024x32,1024x768x32,auto", 2 => "3840x2160x32,3840x2160,auto", 3 => "2560x1440x32,2560x1440,auto", 4 => "1920x1080x32,1920x1080,auto", 5 => "1366x768x32,1366x768,auto", _ => "" } }
-pub fn save_menu() { set_env("res", res_list(settings::num("boot_res").unwrap_or(0))); set_env("wait", &settings::num("boot_wait").unwrap_or(5).to_string()); set_env("pick", ["wisp", "last", "windows", "linux"][settings::num("boot_pick").unwrap_or(0).clamp(0, 3) as usize]) }
+pub fn save_menu() { set_env("res", res_list(settings::num("boot_res").unwrap_or(0))); set_env("wait", &settings::num("boot_wait").unwrap_or(2).to_string()); set_env("pick", ["wisp", "last", "windows", "linux"][settings::num("boot_pick").unwrap_or(0).clamp(0, 3) as usize]) }
 
 /// The loading screen: runs on its own while the system starts, until it is stopped.
 pub fn splash() -> i32 {

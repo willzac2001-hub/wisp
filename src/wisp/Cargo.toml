@@ -1,6 +1,6 @@
 [package]
 name = "wisp"
-version = "0.20.23"
+version = "0.20.24"
 edition = "2021"
 
 [dependencies]

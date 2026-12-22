@@ -1,1 +1,1 @@
-Bluetooth headphones play sound: the part that sends sound to them was never being loaded, so the test sound, Wisp's own sounds and the full browser couldn't reach them, and their volume couldn't be read (it kept showing the default). This update fetches the 77 MB driver pack once, since it really changed.
+Faster start-up: the boot menu waits 2 seconds instead of 5 (unless you chose a time yourself), the start-up image unpacks about 0.6 s faster, the desktop no longer waits for the boot menu files to be checked, and starting from a PC's own drive finds it sooner.
