@@ -1,1 +1,1 @@
-Your Flathub apps now appear in the Apps window with an Open button, so Steam, whatsie and the rest open in one tap. Wisp remembers the list between starts.
+Bluetooth headphones play sound: the part that sends sound to them was never being loaded, so the test sound, Wisp's own sounds and the full browser couldn't reach them, and their volume couldn't be read (it kept showing the default). This update fetches the 77 MB driver pack once, since it really changed.
