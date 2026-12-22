@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.29: Flathub apps by USB stick (22 December)
+- Flathub window shows a row for the first stick under /media: "Copy my apps to it" (job usb-out: remote-modify --collection-id=org.flathub.Stable, writes STICK/.ostree/wisp-apps.txt, flatpak create-usb --allow-partial STICK APPS) and "Install from it" when that list exists (usb-in: install --sideload-repo=STICK/.ostree/repo flathub APPS). Needs the browser closed (fp's chroot path now rbinds /media); no network watchdog for these jobs. sticks mounts FAT/exFAT/NTFS with uid/gid 1000 so the apps user can write. Tested create-usb locally on a test repo; the install side needs Flathub's signed summary, so untested here. Steam's own self-update in ~/.var/app isn't copied.
+
 ## 0.20.28: browser dark mode and search engine that stick (22 December)
 - Will: Chromium randomly goes back to Google and light mode after updates/restarts (likely a Preferences write lost or protected-pref reset; not pinned down). Settings page 5: full_dark (WISP_DARK -> --force-dark-mode) and full_search (full::search_policy() JSON -> WISP_SEARCH; full-inner writes /run/chromium-policy/wisp.json; pack links /etc/chromium/policies/managed there). Pack REV 16.
 

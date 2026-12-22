@@ -60,24 +60,33 @@ fn work(what: &'static str, id: String) {
       s.jobs.retain(|j| !(j.id == id && matches!(j.st, Js::Done | Js::Fail))); s.jobs.push(Job { what, id, st: Js::Wait, line: "Waiting its turn".into() }); if s.running { return } s.running = true; }
     wake(); std::thread::spawn(runner);
 }
+/// The first other USB stick plugged in (Wisp shows them under /media), for copying apps.
+fn usb_stick() -> Option<String> { let mut v: Vec<String> = std::fs::read_dir("/media").ok()?.flatten().filter(|e| e.path().is_dir()).map(|e| e.path().to_string_lossy().into_owned()).collect(); v.sort(); v.into_iter().find(|p| std::fs::read_to_string("/proc/mounts").map_or(false, |m| m.lines().any(|l| l.split(' ').nth(1) == Some(p.as_str())))) }
 fn log(t: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/flatpak.log") { let _ = writeln!(f, "{t}"); } }
 fn runner() { loop {
-    let job = { let mut s = ST.lock().unwrap(); match s.jobs.iter_mut().find(|j| j.st == Js::Wait) { Some(j) => { j.st = Js::Run; j.line = match j.what { "install" => "Starting… the first app also fetches a shared base, which can take a while.".into(), "update" => "Looking for updates…".into(), _ => "Removing…".into() }; let j2 = j.clone(); s.cancel = false; j2 } None => { s.running = false; drop(s); wake(); return } } };
+    let job = { let mut s = ST.lock().unwrap(); match s.jobs.iter_mut().find(|j| j.st == Js::Wait) { Some(j) => { j.st = Js::Run; j.line = match j.what { "install" => "Starting… the first app also fetches a shared base, which can take a while.".into(), "update" => "Looking for updates…".into(), "usb-out" => "Copying your apps and what they need to the stick… this can take a while".into(), "usb-in" => "Installing from the stick… only small lists come over the network".into(), _ => "Removing…".into() }; let j2 = j.clone(); s.cancel = false; j2 } None => { s.running = false; drop(s); wake(); return } } };
     wake(); let (ok, why) = run(&job); if ok && job.what == "uninstall" { let _ = fp(&["uninstall", "-y", "--noninteractive", "--unused"]).output(); }
     { let mut s = ST.lock().unwrap(); let cancelled = s.cancel; if let Some(j) = s.jobs.iter_mut().find(|j| j.id == job.id && j.what == job.what && j.st == Js::Run) {
-        if cancelled { j.st = Js::Fail; j.line = "Cancelled".into() } else if ok { j.st = Js::Done; j.line = match job.what { "install" => "Installed. Press Open to start it.".into(), "update" => "Everything is up to date.".into(), _ => "Removed.".into() } } else { j.st = Js::Fail; j.line = why } } s.pid = 0; }
+        if cancelled { j.st = Js::Fail; j.line = "Cancelled".into() } else if ok { j.st = Js::Done; j.line = match job.what { "install" => "Installed. Press Open to start it.".into(), "update" => "Everything is up to date.".into(), "usb-out" => "Copied. Plug the stick into the other PC and press Install from a USB stick.".into(), "usb-in" => "Installed from the stick.".into(), _ => "Removed.".into() } } else { j.st = Js::Fail; j.line = why } } s.pid = 0; }
     refresh(); wake();
 } }
 fn run(job: &Job) -> (bool, String) {
     use std::io::Read; use std::os::unix::process::CommandExt; let id = job.id.as_str();
-    let args: Vec<&str> = match job.what { "install" => vec!["install", "-y", "--noninteractive", "flathub", id], "update" => vec!["update", "-y", "--noninteractive"], _ => vec!["uninstall", "-y", "--noninteractive", id] };
+    let usb = job.what.starts_with("usb"); let (mut own, repo) = (vec![], format!("{id}/.ostree/repo"));
+    if usb { if crate::full::running() { return (false, "Close the full browser first (Super+Q in it), then try again.".into()) }
+        // Copying by USB needs Flathub's collection name, which Flatpak doesn't set by itself (it changes nothing else).
+        let _ = fp(&["remote-modify", "--collection-id=org.flathub.Stable", "flathub"]).output();
+        let list = format!("{id}/.ostree/wisp-apps.txt");
+        if job.what == "usb-out" { let apps: Vec<String> = ST.lock().unwrap().mine.iter().map(|h| h.id.clone()).collect(); if apps.is_empty() { return (false, "There are no apps to copy yet.".into()) } let _ = std::fs::create_dir_all(format!("{id}/.ostree")); if std::fs::write(&list, apps.join("\n") + "\n").is_err() { return (false, "Couldn't write to the stick. Is it full or read-only?".into()) } own = ["create-usb", "--allow-partial", id].iter().map(|s| s.to_string()).chain(apps).collect() }
+        else { let apps: Vec<String> = std::fs::read_to_string(&list).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| good_id(l)).collect(); if apps.is_empty() || !std::path::Path::new(&repo).exists() { return (false, "That stick has no apps copied by Wisp on it.".into()) } own = ["install", "-y", "--noninteractive", &format!("--sideload-repo={repo}"), "flathub"].iter().map(|s| s.to_string()).chain(apps).collect() } }
+    let args: Vec<&str> = if usb { own.iter().map(|s| s.as_str()).collect() } else { match job.what { "install" => vec!["install", "-y", "--noninteractive", "flathub", id], "update" => vec!["update", "-y", "--noninteractive"], _ => vec!["uninstall", "-y", "--noninteractive", id] } };
     log(&format!("== {} {} {}", job.what, id, crate::clock::stamp(crate::clock::now())));
     let mut ch = match fp(&args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).process_group(0).spawn() { Ok(c) => c, Err(e) => { log(&e.to_string()); return (false, format!("Couldn't start: {e}")) } };
     let pid = ch.id() as i32; ST.lock().unwrap().pid = pid;
     let last = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())); let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Flatpak prints nothing while it downloads, so "moving" means data still arriving over the network (all cards
     // together), and the line under the app shows how much and how fast.
-    { let (last, done) = (last.clone(), done.clone()); std::thread::spawn(move || { let start = rx(); let mut prev = start; let mut quiet = 0u64;
+    if !usb { let (last, done) = (last.clone(), done.clone()); std::thread::spawn(move || { let start = rx(); let mut prev = start; let mut quiet = 0u64;
         while !done.load(std::sync::atomic::Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_secs(5)); let now = rx(); let got = now.saturating_sub(prev); prev = now;
             if got > 32 * 1024 { *last.lock().unwrap() = std::time::Instant::now(); quiet = 0; let total = now.saturating_sub(start) as f64 / 1e6; let mut s = ST.lock().unwrap(); if let Some(j) = s.jobs.iter_mut().find(|j| j.st == Js::Run) { let head = j.line.split("  ·  ").next().unwrap_or("").to_string(); j.line = format!("{head}  ·  {total:.0} MB downloaded, {:.0} KB/s", got as f64 / 5.0 / 1024.0) } drop(s); wake() } else { quiet += 5 }
             if last.lock().unwrap().elapsed() > std::time::Duration::from_secs(120) { log(&format!("-- nothing arrived for 2 minutes ({} MB in all), stopping it", now.saturating_sub(start) / 1_000_000)); unsafe { libc::kill(-pid, libc::SIGTERM); } ST.lock().unwrap().err = "stalled".into(); break } } }); }
@@ -100,9 +109,9 @@ fn clear_done() { ST.lock().unwrap().jobs.retain(|j| matches!(j.st, Js::Wait | J
 
 // ------------------------------------------------------------ the window
 /// Buttons name an app by its place in `ids`, which is filled again each time the window is drawn.
-#[derive(Clone, Copy, PartialEq)] enum Act { Box, Find, Update, Get(usize), Open(usize), Drop(usize), Yes(usize), Stop(usize), Again(usize), Clear }
-pub struct Flathub { hits: Hits<Act>, ids: Vec<String>, q: Field, focus: bool, sure: Option<String>, scroll: i32, tall: i32 }
-impl Flathub { pub fn new() -> Flathub { refresh(); Flathub { hits: Hits::default(), ids: vec![], q: Field::new(""), focus: true, sure: None, scroll: 0, tall: 0 } } }
+#[derive(Clone, Copy, PartialEq)] enum Act { Box, Find, Update, Get(usize), Open(usize), Drop(usize), Yes(usize), Stop(usize), Again(usize), Clear, UsbOut, UsbIn }
+pub struct Flathub { hits: Hits<Act>, ids: Vec<String>, /** a plugged-in stick, for copying apps */ stick: Option<String>, q: Field, focus: bool, sure: Option<String>, scroll: i32, tall: i32 }
+impl Flathub { pub fn new() -> Flathub { refresh(); Flathub { hits: Hits::default(), ids: vec![], stick: None, q: Field::new(""), focus: true, sure: None, scroll: 0, tall: 0 } } }
 impl App for Flathub {
     fn title(&self) -> String { "Flathub apps".into() }
     fn icon(&self) -> Icon { Icon::Apps }
@@ -112,12 +121,16 @@ impl App for Flathub {
         c.text_fit(x as f32, (y + s(16)) as f32, "Desktop apps from Flathub. They open in the full browser's screen and are kept in Wisp's extra space.", ui(13.0), col::soft(), w as f32); y += s(32);
         let fr = Rect::new(x, y, w - s(120), s(38)); c.boxed(fr, s(8), s(1), if self.focus { col::acc() } else { col::line() }, col::paper()); self.q.draw(c, Rect::new(fr.x + s(12), fr.y, fr.w - s(24), fr.h), ui(15.0), self.focus, "Search Flathub, such as GIMP or VS Code", cx.blink); self.hits.add(fr, Act::Box);
         let b = Rect::new(x + w - s(108), y, s(108), s(38)); button(c, cx, b, if st.searching { "Searching…" } else { "Search" }, true); self.hits.add(b, Act::Find); y += s(54);
+        // Copy apps by USB stick: no big downloads on the other PC (or on mobile data).
+        self.stick = usb_stick(); if let Some(p) = &self.stick { let has = std::path::Path::new(&format!("{p}/.ostree/wisp-apps.txt")).exists(); let n = p.rsplit('/').next().unwrap_or(""); let r = Rect::new(x, y, w, s(52)); c.round(r, s(10), col::panel()); let mut bx = r.x + r.w - s(12);
+            let mut btns: Vec<(&str, Act)> = vec![]; if has { btns.push(("Install from it", Act::UsbIn)) } if !st.mine.is_empty() { btns.push(("Copy my apps to it", Act::UsbOut)) } for (t, act) in btns { let bw = width(t, ui(13.5)) as i32 + s(26); bx -= bw; let b = Rect::new(bx, r.y + s(10), bw, s(32)); button(c, cx, b, t, act == Act::UsbIn); self.hits.add(b.inter(a), act); bx -= s(8) }
+            c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(31.0), &format!("USB stick \u{201c}{n}\u{201d}{}", if has { ": has apps copied from another PC" } else { ": copy your apps to it, to install on another PC without downloading" }), ui(13.0), col::soft(), (bx - r.x - s(20)) as f32); y += s(62) }
         // the downloads: what's waiting, what's going, what finished or failed
         if !st.jobs.is_empty() { c.text(x as f32, (y + s(14)) as f32, "Downloads", ui(16.0).b(), col::ink());
             if st.jobs.iter().any(|j| matches!(j.st, Js::Done | Js::Fail)) { let t = "Clear finished"; let bw = width(t, ui(13.5)) as i32 + s(26); let b = Rect::new(x + w - bw, y - s(4), bw, s(30)); button(c, cx, b, t, false); self.hits.add(b.inter(a), Act::Clear) } y += s(28);
             for (i, j) in st.jobs.iter().enumerate() { let r = Rect::new(x, y, w, s(56)); c.round(r, s(10), match j.st { Js::Run => col::acc_soft(), _ => col::panel() });
-                let name = st.mine.iter().chain(st.hits.iter()).find(|h| h.id == j.id).map(|h| h.name.clone()).or_else(|| POPULAR.iter().find(|p| p.0 == j.id).map(|p| p.1.to_string())).unwrap_or_else(|| if j.what == "update" { "Update all".into() } else { j.id.clone() });
-                let verb = match (j.st, j.what) { (Js::Wait, _) => "Waiting", (Js::Run, "install") => "Installing", (Js::Run, "update") => "Updating", (Js::Run, _) => "Removing", (Js::Done, _) => "Done", (Js::Fail, _) => "Stopped" };
+                let name = st.mine.iter().chain(st.hits.iter()).find(|h| h.id == j.id).map(|h| h.name.clone()).or_else(|| POPULAR.iter().find(|p| p.0 == j.id).map(|p| p.1.to_string())).unwrap_or_else(|| match j.what { "update" => "Update all".into(), "usb-out" => format!("your apps to {}", j.id.rsplit('/').next().unwrap_or("")), "usb-in" => format!("apps from {}", j.id.rsplit('/').next().unwrap_or("")), _ => j.id.clone() });
+                let verb = match (j.st, j.what) { (Js::Wait, _) => "Waiting", (Js::Run, "install") => "Installing", (Js::Run, "update") => "Updating", (Js::Run, "usb-out") => "Copying", (Js::Run, "usb-in") => "Installing", (Js::Run, _) => "Removing", (Js::Done, _) => "Done", (Js::Fail, _) => "Stopped" };
                 let (bt, act) = match j.st { Js::Wait | Js::Run => ("Cancel", Act::Stop(i)), Js::Fail => ("Retry", Act::Again(i)), Js::Done => ("", Act::Clear) };
                 let mut room = w as f32 - sf(32.0); if !bt.is_empty() { let bw = width(bt, ui(13.5)) as i32 + s(26); let b = Rect::new(r.x + r.w - s(12) - bw, r.y + s(12), bw, s(32)); button(c, cx, b, bt, j.st == Js::Fail); self.hits.add(b.inter(a), act); room -= (bw + s(12)) as f32 }
                 c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(23.0), &format!("{verb}: {name}"), ui(14.0).b(), col::ink(), room); c.text_fit(r.x as f32 + sf(16.0), r.y as f32 + sf(44.0), &j.line, ui(12.5), if j.st == Js::Fail { col::bad() } else { col::soft() }, room); y += s(64) }
@@ -137,7 +150,7 @@ impl App for Flathub {
     fn event(&mut self, e: Event, _a: Rect, cx: &mut Cx) -> bool {
         match e {
             Event::Down { x, y, right: false, .. } => { let h = self.hits.at(x, y); if !matches!(h, Some(Act::Yes(_))) { self.sure = None } self.focus = matches!(h, Some(Act::Box | Act::Find));
-                match h { Some(Act::Box) => {} Some(Act::Update) => work("update", String::new()), Some(Act::Find) => { let q = self.q.text(); if q.trim().len() > 1 && !ST.lock().unwrap().searching { search(q.trim().into()) } } Some(Act::Get(k)) => work("install", self.ids[k].clone()), Some(Act::Drop(k)) => self.sure = Some(self.ids[k].clone()), Some(Act::Yes(k)) => work("uninstall", self.ids[k].clone()), Some(Act::Stop(i)) => { let id = ST.lock().unwrap().jobs.get(i).map(|j| j.id.clone()); if let Some(id) = id { cancel(&id) } } Some(Act::Again(i)) => retry(i), Some(Act::Clear) => clear_done(), Some(Act::Open(k)) => { let id = &self.ids[k]; if good_id(id) { cx.cmds.push(Cmd::Full(format!("app:flatpak:{id}"))) } } None => return false } true }
+                match h { Some(Act::Box) => {} Some(Act::UsbOut) => if let Some(p) = self.stick.clone() { work("usb-out", p) }, Some(Act::UsbIn) => if let Some(p) = self.stick.clone() { work("usb-in", p) }, Some(Act::Update) => work("update", String::new()), Some(Act::Find) => { let q = self.q.text(); if q.trim().len() > 1 && !ST.lock().unwrap().searching { search(q.trim().into()) } } Some(Act::Get(k)) => work("install", self.ids[k].clone()), Some(Act::Drop(k)) => self.sure = Some(self.ids[k].clone()), Some(Act::Yes(k)) => work("uninstall", self.ids[k].clone()), Some(Act::Stop(i)) => { let id = ST.lock().unwrap().jobs.get(i).map(|j| j.id.clone()); if let Some(id) = id { cancel(&id) } } Some(Act::Again(i)) => retry(i), Some(Act::Clear) => clear_done(), Some(Act::Open(k)) => { let id = &self.ids[k]; if good_id(id) { cx.cmds.push(Cmd::Full(format!("app:flatpak:{id}"))) } } None => return false } true }
             Event::Key(k) if self.focus => { if k.code == key::ENTER { let q = self.q.text(); if q.trim().len() > 1 { search(q.trim().into()) } return true } self.q.key(k, cx) }
             Event::Move { x, y, .. } => self.hits.hover(x, y), Event::Wheel { dy, .. } => { self.scroll += dy; true }
             Event::Tick => { let s = ST.lock().unwrap(); s.running || s.searching || !s.looked } _ => false }

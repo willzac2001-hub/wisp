@@ -1,1 +1,1 @@
-Two new choices in Settings, Browser: dark mode for the full browser, and its search engine (Brave Search, DuckDuckGo, Google, Bing, Startpage or Ecosia). Set in Wisp, they can't be reset by a Chromium update or a restart. The full browser pack updates for this.
+Copy Flathub apps between PCs by USB stick: with another stick plugged in, the Flathub window offers Copy my apps to it, and on the other PC Install from it, so only small lists come over the network. Close the full browser first.

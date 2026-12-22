@@ -77,7 +77,7 @@ case $1 in
       mount --bind $X/a/usr $X/usr; mount --bind $X/a/etc $X/etc; for d in bin sbin lib lib64; do ln -s usr/$d $X/$d; done; chmod 1777 $X/var/tmp
       mount -t proc proc $X/proc; mount --rbind /sys $X/sys; mount --rbind /dev $X/dev; mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs $X/tmp
       cp /etc/resolv.conf /etc/hosts $X/run/host/ 2>/dev/null; cp $FL/.machine-id $X/run/host/machine-id; cp /etc/localtime $X/run/host/localtime 2>/dev/null; chown 1000:1000 $X/run/user/1000; chmod 700 $X/run/user/1000
-      [ -n "$p" ] && mount --bind /proc/$p/root/run/user/1000 $X/run/user/1000; mount --bind $H $X/home/wisp; mount --bind $FL $X/home/wisp/.local/share/flatpak
+      [ -n "$p" ] && mount --bind /proc/$p/root/run/user/1000 $X/run/user/1000; mount --bind $H $X/home/wisp; mount --bind $FL $X/home/wisp/.local/share/flatpak; [ -d /media ] && mkdir -p $X/media && mount --rbind /media $X/media
       w=$(ls $X/run/user/1000 2>/dev/null | grep -m1 "^wayland-[0-9]*$"); cd $X && mount --move . / && exec chroot . /usr/lib/wisp/become /usr/bin/env -i XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$w TZ="$TZ" /usr/lib/wisp/start "$@"' sh "$S" "$p" "$H" "$FL" "$@";;
   leave) [ -e /run/safe.open ] && exit 0; [ -e /run/full.busy ] && exit 0; umount $DATA 2>/dev/null || umount -l $DATA; exit;;
   ram) mkdir -p /ram; mountpoint -q /ram || mount -t tmpfs -o size=75%,mode=755,nosuid,nodev tmpfs /ram; exit;;
