@@ -1,1 +1,1 @@
-Your Flathub apps show their own icons in the Apps window. Wisp keeps a copy, so the icons still show when the extra space isn't attached.
+Two new choices in Settings, Browser: dark mode for the full browser, and its search engine (Brave Search, DuckDuckGo, Google, Bing, Startpage or Ecosia). Set in Wisp, they can't be reset by a Chromium update or a restart. The full browser pack updates for this.

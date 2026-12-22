@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.28: browser dark mode and search engine that stick (22 December)
+- Will: Chromium randomly goes back to Google and light mode after updates/restarts (likely a Preferences write lost or protected-pref reset; not pinned down). Settings page 5: full_dark (WISP_DARK -> --force-dark-mode) and full_search (full::search_policy() JSON -> WISP_SEARCH; full-inner writes /run/chromium-policy/wisp.json; pack links /etc/chromium/policies/managed there). Pack REV 16.
+
 ## 0.20.27: real Flathub icons (22 December)
 - flathub::app_icon(id, px): PNG from {/data,/disk/data}/flatpak/exports/share/icons/hicolor/SIZE/apps/ID.png (128 first), copied to /usb/system/icons, decoded and scaled once, cached in memory. Apps window draws it over the card's plain icon. SVG-only icons keep the plain one.
 
