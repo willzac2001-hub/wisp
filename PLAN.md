@@ -112,6 +112,11 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.31: protect your stuff (22 December)
+- Unplug: message says when changes are memory-only (ram::unsaved or unsaved windows) + unplug sound; turning off with the stick out also counts ram::unsaved; stick back -> ram::save at once.
+- ram.rs STAY [".var"]: top-level .var isn't copied into /ram/home or saved from it (tidy doesn't touch it); full-inner binds /data/home/.var over the browser's ~/.var in memory mode.
+- grub: "Wisp, without my changes" (--id plain, wisp.plain=1) in "More choices" (now --id more); settings::no_changes() skips loading/writing settings and the start-up script, notice via ctl "say". grubenv "once" = one-off default (more>old / more>plain), cleared by GRUB; Settings, Advanced, "Going back" buttons set it and restart. grub-script-check passes.
+
 ## 0.20.30: open apps on the bar (22 December)
 - wisp-bar: every ~1 s apps() parses swaymsg get_tree (awk: id/focused/name before each "pid") and, with 2+ windows, adds a cell per app (name win:ID, up to 200 px each, focused one highlighted) between Back to Wisp and the gap; clicks run swaymsg "[con_id=ID] focus". Checked with a pretend tree: valid JSON. Pack REV 17.
 

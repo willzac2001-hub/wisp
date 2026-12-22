@@ -6,7 +6,10 @@ use std::sync::Mutex;
 
 static STORE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 fn file() -> std::path::PathBuf { crate::files::home().join("system/settings.txt") }
-pub fn load() { if let Ok(t) = std::fs::read_to_string(file()) { *STORE.lock().unwrap() = t.lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect() } }
+/// Started with "Wisp, without my changes": the settings file isn't read or written, so everything is as it comes
+/// and nothing changed now is kept (for when a setting or the start-up script stops Wisp working).
+pub fn no_changes() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::fs::read_to_string("/proc/cmdline").map_or(false, |c| c.split_whitespace().any(|w| w == "wisp.plain=1"))) }
+pub fn load() { if no_changes() { return } if let Ok(t) = std::fs::read_to_string(file()) { *STORE.lock().unwrap() = t.lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect() } }
 pub fn get(k: &str) -> Option<String> { STORE.lock().unwrap().get(k).cloned() }
 pub fn num(k: &str) -> Option<i64> { get(k)?.parse().ok() }
 static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -15,7 +18,7 @@ pub static LATER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 pub fn put(k: &str, v: &str) { use std::sync::atomic::Ordering::Relaxed; STORE.lock().unwrap().insert(k.into(), v.into()); if LATER.load(Relaxed) { if !UNSAVED.swap(true, Relaxed) { std::thread::spawn(|| flush(false)); } } else { flush(true) } }
 static WRITING: Mutex<()> = Mutex::new(());
 /// Write the settings out. If the stick is unplugged they wait in memory until it's back.
-pub fn flush(force: bool) { use std::sync::atomic::Ordering::Relaxed; let _one = WRITING.lock(); if !UNSAVED.swap(false, Relaxed) && !force { return } let t: String = STORE.lock().unwrap().iter().map(|(a, b)| format!("{a}={b}\n")).collect(); if crate::files::write_safe(&file(), t.as_bytes()).is_err() { UNSAVED.store(true, Relaxed) } else { crate::safe::plain() } }
+pub fn flush(force: bool) { use std::sync::atomic::Ordering::Relaxed; if no_changes() { return } let _one = WRITING.lock(); if !UNSAVED.swap(false, Relaxed) && !force { return } let t: String = STORE.lock().unwrap().iter().map(|(a, b)| format!("{a}={b}\n")).collect(); if crate::files::write_safe(&file(), t.as_bytes()).is_err() { UNSAVED.store(true, Relaxed) } else { crate::safe::plain() } }
 
 // ------------------------------------------------------------ Wi-Fi, by talking to wpa_supplicant's control socket
 pub fn wifi_dev() -> Option<String> { std::fs::read_dir("/sys/class/net").ok()?.flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| std::path::Path::new(&format!("/run/wpa/{n}")).exists()) }
@@ -193,6 +196,7 @@ impl Settings {
             Act::Do(n) => match n {
                 0..=10 if self.page == 7 => { put("zone", &n.to_string()); crate::clock::set_zone(n as usize) }
                 20 => { let _ = std::process::Command::new("/bin/sh").arg("-c").arg("timeout 15 ntpd -n -q -p pool.ntp.org -p time.cloudflare.com").spawn().map(|mut c| std::thread::spawn(move || { let _ = c.wait(); })); cx.toast("Asking the internet for the time…") }
+                245 | 246 => { crate::boot::set_env("once", if n == 245 { "more>old" } else { "more>plain" }); cx.cmds.push(Cmd::Reboot) }
                 240 => cx.cmds.push(Cmd::Code(Some(crate::advanced::ensure_script()), 0)), 241 => { flush(true); cx.cmds.push(Cmd::Code(Some(file()), 0)) } 243 => { load(); cx.toast("Settings reloaded") }
                 242 => { let p = crate::advanced::logs(); cx.cmds.push(Cmd::Code(Some(p), 0)) } 244 => cx.cmds.push(Cmd::Term),
                 233 => crate::nettest::start(),
@@ -271,7 +275,8 @@ impl App for Settings {
                         None => { p.text("Chromium, for sites Wisp's own browser can't manage, such as video and big web apps. It's about 330 MB, isn't loaded until you open it, and needs a newer PC with 2 GB of memory or more.", col::soft()); p.text(if crate::host::inside() { "Logins are saved in Wisp's folder on this PC. Unless you encrypt your files (Password and security), anyone who can use this PC could use them." } else { "Installing uses the empty space at the end of the Wisp stick. Anything kept there outside Wisp would be lost. Your documents aren't touched. Logins are saved on the stick. Unless you encrypt your files (Password and security), anyone with the stick could use them." }, col::soft()); if !st.line.is_empty() { p.text(&st.line, col::ink()) } } }
                     if self.msg == "full" { p.text("Delete its logins and history as well?", col::ink()); p.chips(vec![("Delete everything".into(), Act::Do(164), false), ("Keep the logins".into(), Act::Do(163), false), ("Cancel".into(), Act::Do(165), false)]) }
                     else if have.is_some() { p.button("Open full browser", Act::Do(161), true); p.chips(vec![("Update it".into(), Act::Do(160), false), ("Delete it".into(), Act::Do(162), false)]) } else { p.button("Install full browser", Act::Do(160), true) } } }
-            14 => { p.head("Your own changes"); p.button("Edit the start-up script", Act::Do(240), false); p.button("Edit every setting as text", Act::Do(241), false); p.button("Reload settings from that file", Act::Do(243), false); p.text("After editing the settings file, save it, then press Reload. A wrong line is ignored, not harmful.", col::soft()); p.y += s(16);
+            14 => { p.head("Going back"); if crate::files::home().join("wisp/old").exists() { p.button("Restart into the version before the last update", Act::Do(245), false) } p.button("Restart without my changes", Act::Do(246), false); p.text("Just for the next start: after that, Wisp starts as usual. Without my changes, settings are as they come and the start-up script doesn't run.", col::soft());
+                p.head("Your own changes"); p.button("Edit the start-up script", Act::Do(240), false); p.button("Edit every setting as text", Act::Do(241), false); p.button("Reload settings from that file", Act::Do(243), false); p.text("After editing the settings file, save it, then press Reload. A wrong line is ignored, not harmful.", col::soft()); p.y += s(16);
                 p.head("Looking inside"); p.button("Gather the logs", Act::Do(242), false); p.button("Open the Terminal", Act::Do(244), false); p.text("The logs go to Documents as \"Wisp logs.txt\": the full browser, Flathub apps, your start-up script and the system's own messages.", col::soft()) }
             7 => p.button("Set the clock from the internet", Act::Do(20), false),
             8 => p.text("The menu also lists Windows and Linux when they are on this PC. Choosing one starts it as normal. If Windows ever asks for a BitLocker key after starting this way, start it from the PC's own menu instead.", col::soft()),

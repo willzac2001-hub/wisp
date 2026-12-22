@@ -6,7 +6,7 @@ pub fn ensure_script() -> PathBuf {
     let p = script(); if !p.exists() { let _ = std::fs::create_dir_all(p.parent().unwrap()); let _ = std::fs::write(&p, "#!/bin/sh\n# Wisp runs this once each start, after the drivers are ready, when Settings > Advanced > \"Run my start-up script\" is on.\n# It runs with full control of the PC (as root), so only put things here you understand.\n# What it prints goes to /tmp/startup.log (Settings > Advanced > Gather the logs shows it).\n# Lines starting with # are notes and do nothing. Some ideas:\n#\n# echo 1 > /sys/class/leds/input0::capslock/brightness     # light a keyboard LED\n# modprobe uinput                                           # load an extra driver\n# wisp ctl page 12                                          # open a Settings page\n\necho \"start-up script ran at $(date)\"\n"); } p }
 /// Called once Wisp is up.
 pub fn startup() {
-    if crate::settings::num("startup_script").unwrap_or(0) != 1 { return } let p = script(); if !p.exists() { return }
+    if crate::settings::no_changes() || crate::settings::num("startup_script").unwrap_or(0) != 1 { return } let p = script(); if !p.exists() { return }
     std::thread::spawn(move || { let log = std::fs::File::create("/tmp/startup.log").ok(); let mut c = std::process::Command::new("/bin/sh"); c.arg(&p).env("HOME", crate::files::home());
         if let Some(l) = log { if let Ok(l2) = l.try_clone() { c.stdout(l).stderr(l2); } } if let Ok(mut ch) = c.spawn() { let _ = ch.wait(); } });
 }

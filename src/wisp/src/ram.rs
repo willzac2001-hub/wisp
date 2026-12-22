@@ -14,6 +14,9 @@ fn list() -> &'static Path { Path::new(if crate::safe::open_now() { "/data/home/
 /// Things a browser rebuilds by itself, so they needn't wear out the stick.
 const SKIP: [&str; 23] = [".cache", "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "GrShaderCache", "ShaderCache", "Service Worker", "component_crx_cache", "Crashpad", "BrowserMetrics", "optimization_guide_model_store", "Documents", "GPUPersistentCache", "extensions_crx_cache", "OnDeviceHeadSuggestModel", "WasmTtsEngine", "OptimizationHints", "segmentation_platform", "blob_storage", "Crash Reports"];
 
+/// Folders at the top of the home folder that stay on the stick (bound in by full-inner) rather than being copied into
+/// memory: apps' own data (.var/app, Steam's 500 MB and its games) is big, and copying it would only fill memory.
+const STAY: [&str; 1] = [".var"];
 /// Memory in megabytes: (all of it, free for use).
 fn memory() -> (u64, u64) { let t = std::fs::read_to_string("/proc/meminfo").unwrap_or_default(); let g = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|l| l.split_whitespace().next()).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) / 1024; (g("MemTotal:"), g("MemAvailable:")) }
 pub fn allowed() -> bool { settings::num("full_ram") != Some(0) && full::version().is_some() && memory().0 > 5500 }
@@ -44,7 +47,7 @@ fn dirs(top: &Path, d: &Path) -> std::io::Result<()> { if d == top || d.exists()
 /// Every ordinary file worth keeping, with when it changed and its size.
 fn scan(top: &Path) -> HashMap<PathBuf, Mark> {
     let mut o = HashMap::new(); let mut st = vec![top.to_path_buf()];
-    while let Some(d) = st.pop() { for e in std::fs::read_dir(&d).into_iter().flatten().flatten() { let n = e.file_name(); let n = n.to_string_lossy(); let Ok(m) = e.metadata() else { continue }; if m.is_dir() { if !SKIP.contains(&&*n) { st.push(e.path()) } } else if m.is_file() && !n.ends_with(".~new") && !n.starts_with("Singleton") { let t = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64); if let Ok(p) = e.path().strip_prefix(top) { o.insert(p.into(), (t, m.len())); } } } } o
+    while let Some(d) = st.pop() { for e in std::fs::read_dir(&d).into_iter().flatten().flatten() { let n = e.file_name(); let n = n.to_string_lossy(); let Ok(m) = e.metadata() else { continue }; if m.is_dir() { if !SKIP.contains(&&*n) && !(d == top && STAY.contains(&&*n)) { st.push(e.path()) } } else if m.is_file() && !n.ends_with(".~new") && !n.starts_with("Singleton") { let t = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64); if let Ok(p) = e.path().strip_prefix(top) { o.insert(p.into(), (t, m.len())); } } } } o
 }
 /// Remove caches that an earlier version of Wisp kept on the stick.
 fn tidy(top: &Path) { let mut st = vec![top.to_path_buf()]; while let Some(d) = st.pop() { for e in std::fs::read_dir(&d).into_iter().flatten().flatten() { if e.file_type().map_or(false, |t| t.is_dir()) { let n = e.file_name(); if SKIP.contains(&&*n.to_string_lossy()) { if n != "Documents" { let _ = std::fs::remove_dir_all(e.path()); } } else { st.push(e.path()) } } } } }
