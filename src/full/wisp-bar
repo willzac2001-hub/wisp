@@ -2,13 +2,21 @@
 # The bar along the bottom. Wisp writes what to show in /run/host/wisp-status (Wi-Fi, battery, clock). Clicks go back to Wisp.
 w=$(swaymsg -r -t get_outputs | tr -d ' \n' | sed -n 's/.*"rect":{[^}]*"width":\([0-9]*\).*/\1/p'); [ "${w:-0}" -gt 500 ] || w=1280
 echo '{"version":1,"click_events":true}'; echo '['; echo '[]'; exec 3<&0
-while read -r l; do case $l in *'"button": 1,'*|*'"button":1,'*) case $l in *'"home"'*) wisp-flip;; *'"bat"'*) wisp-flip pc;; *'"net"'*) wisp-flip net;; esac;; esac; done <&3 &
+while read -r l; do case $l in *'"button": 1,'*|*'"button":1,'*) case $l in *'"home"'*) wisp-flip;; *'"bat"'*) wisp-flip pc;; *'"net"'*) wisp-flip net;; *'"win:'*) i=$(printf '%s' "$l" | sed -n 's/.*"name": *"win:\([0-9]*\)".*/\1/p'); [ -n "$i" ] && swaymsg -q "[con_id=$i] focus";; esac;; esac; done <&3 &
+# The open apps, as buttons: "id<TAB>focused<TAB>title" for each window (a window is a node with a pid).
+apps() { swaymsg -t get_tree 2>/dev/null | awk -F': ' '/"id": /{i=$2+0} /"focused": /{f=($2 ~ /true/)} /"name": /{n=$2; sub(/,$/,"",n); gsub(/^"|"$/,"",n); gsub(/\\"/,"\"",n)} /"pid": /{print i "\t" f "\t" n}'; }
 esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 cell() { printf '{"name":"%s","full_text":"%s","min_width":%s,"align":"%s","separator":false,"separator_block_width":0%s}' "$1" "$(esc "$2")" "$3" "$4" "$5"; }
 old=
 while :; do
   net=; bat=; now=; vol=; { read -r net; read -r bat; read -r now; read -r vol; } 2>/dev/null < /run/host/wisp-status; [ -n "$vol" ] && net="$vol      $net"; [ -n "$now" ] || now=$(date '+%a %-d %b   %H:%M')
-  new="$net|$bat|$now"; if [ "$new" != "$old" ]; then old=$new; n=230; b=130; [ -n "$bat" ] || { n=350; b=10; }
-    printf ',[%s,%s,%s,%s,%s]\n' "$(cell home '  ‹  Back to Wisp  ' 150 center ',"background":"#'$WISP_BAR_HI'"')" "$(cell gap ' ' $((w - 150 - 230 - 130 - 190)) left)" "$(cell net "$net  " $n right)" "$(cell bat "$bat  " $b right)" "$(cell clock "$now  " 190 right)"
+  k=$(( ${k:-0} + 1 )); [ $((k % 3)) = 1 ] && win=$(apps)
+  new="$net|$bat|$now|$win"; if [ "$new" != "$old" ]; then old=$new; n=230; b=130; [ -n "$bat" ] || { n=350; b=10; }
+    gap=$((w - 150 - 230 - 130 - 190)); cnt=$(printf '%s\n' "$win" | grep -c .); each=200; [ "$cnt" -gt 0 ] && [ $((gap / cnt)) -lt $each ] && each=$((gap / cnt)); used=0; cells=
+    if [ "$cnt" -gt 1 ]; then while IFS="$(printf '\t')" read -r id foc ttl; do [ -n "$id" ] || continue; c=$((each / 8 - 2)); [ $c -gt 3 ] || c=3; s=$(printf '%s' "$ttl" | cut -c1-$c); [ "$foc" = 1 ] && bg=',"background":"#'$WISP_BAR_HI'"' || bg=; cells="$cells$(cell "win:$id" " $s " $each center "$bg"),"; used=$((used + each)); done <<EOF
+$win
+EOF
+    fi
+    printf ',[%s,%s%s,%s,%s,%s]\n' "$(cell home '  ‹  Back to Wisp  ' 150 center ',"background":"#'$WISP_BAR_HI'"')" "$cells" "$(cell gap ' ' $((gap - used > 1 ? gap - used : 1)) left)" "$(cell net "$net  " $n right)" "$(cell bat "$bat  " $b right)" "$(cell clock "$now  " 190 right)"
   fi; sleep .3
 done

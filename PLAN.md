@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.30: open apps on the bar (22 December)
+- wisp-bar: every ~1 s apps() parses swaymsg get_tree (awk: id/focused/name before each "pid") and, with 2+ windows, adds a cell per app (name win:ID, up to 200 px each, focused one highlighted) between Back to Wisp and the gap; clicks run swaymsg "[con_id=ID] focus". Checked with a pretend tree: valid JSON. Pack REV 17.
+
 ## 0.20.29: Flathub apps by USB stick (22 December)
 - Flathub window shows a row for the first stick under /media: "Copy my apps to it" (job usb-out: remote-modify --collection-id=org.flathub.Stable, writes STICK/.ostree/wisp-apps.txt, flatpak create-usb --allow-partial STICK APPS) and "Install from it" when that list exists (usb-in: install --sideload-repo=STICK/.ostree/repo flathub APPS). Needs the browser closed (fp's chroot path now rbinds /media); no network watchdog for these jobs. sticks mounts FAT/exFAT/NTFS with uid/gid 1000 so the apps user can write. Tested create-usb locally on a test repo; the install side needs Flathub's signed summary, so untested here. Steam's own self-update in ~/.var/app isn't copied.
 
