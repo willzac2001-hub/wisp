@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.25: memory explained (22 December)
+- Will saw 4-5 GB "in use" with Wisp itself at 50 MB. perf::mem_split(): programs = used minus what /ram holds (statvfs, only when /ram is mounted), the stick copy, and reclaimable cache (Cached+Buffers+SReclaimable-Shmem). Memory graph caption and the report's Memory line show it.
+
 ## 0.20.24: faster start-up (22 December)
 - Will: the loading screen seems the same speed everywhere. It is real (stages), but the boot menu waited 5 s on every PC. Default boot_wait now 2 (new "2 seconds" choice; grub.cfg, init's first grubenv, save_menu default; wisp calls boot::save_menu 20 s after start so existing sticks without a chosen wait move to 2). start.img now zstd -19 (tested on the real image: 0.08 s vs 0.68 s to unpack, 13.1 vs 11.9 MB; Debian kernel has RD_ZSTD; zstd added to the release runner). init's boot-menu sync + sync runs in the background. Drive search on wisp.disk/wisp.own polls every 50 ms.
 
