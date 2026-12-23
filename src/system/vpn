@@ -1,0 +1,39 @@
+#!/bin/sh
+# Wisp's VPN: a WireGuard tunnel from a provider's .conf file (Proton VPN Free, or any other).
+#   vpn up FILE   start it          vpn down    stop it          vpn status   one line for Settings
+# With it on, everything goes through the tunnel or nowhere: if the tunnel drops, traffic is blocked rather than
+# leaking out (a blackhole route behind it), DNS goes to the provider's server, and IPv6 is off so nothing slips past.
+# Uses only busybox ip (tables under 256, no "not" in rules) and the wg tool from the driver pack.
+W=/drv/bt/bin/wg; export LD_LIBRARY_PATH=/drv/bt/lib; I=wg0; T=200; M=51820
+down() {
+  ip rule del pref 110 2>/dev/null; ip rule del pref 105 2>/dev/null; ip rule del pref 100 2>/dev/null
+  ip route flush table $T 2>/dev/null; ip link del $I 2>/dev/null
+  [ -f /run/vpn.resolv ] && cat /run/vpn.resolv > /etc/resolv.conf; rm -f /run/vpn.resolv /run/vpn.dns /run/vpn.on
+  [ -f /run/vpn.v6 ] && { echo "$(cat /run/vpn.v6)" > /proc/sys/net/ipv6/conf/all/disable_ipv6; rm -f /run/vpn.v6; }
+}
+case "$1" in
+  up)
+    f=$2; [ -f "$f" ] || { echo "no VPN file"; exit 2; }
+    [ -x $W ] || { echo "no the VPN part isn't in the driver pack yet"; exit 3; }
+    down; modprobe wireguard 2>/dev/null; ip link add $I type wireguard || { echo "no this PC's system can't make a VPN link"; exit 4; }
+    # wg only understands the key, peer and endpoint lines; Address, DNS and MTU are for us.
+    k=/run/vpn.wg; sed -n '/^[[:space:]]*\(Address\|DNS\|MTU\|Table\|PreUp\|PostUp\|PreDown\|PostDown\|SaveConfig\)[[:space:]]*=/!p' "$f" > $k; chmod 600 $k
+    $W setconf $I $k || { rm -f $k; down; echo "no that VPN file didn't work (is it a WireGuard file?)"; exit 5; }; rm -f $k
+    $W set $I fwmark $M
+    for a in $(sed -n 's/^[[:space:]]*Address[[:space:]]*=//p' "$f" | tr ',' ' '); do case $a in *:*) ;; *) ip addr add $a dev $I;; esac; done
+    mtu=$(sed -n 's/^[[:space:]]*MTU[[:space:]]*=[[:space:]]*//p' "$f" | head -1); ip link set $I mtu ${mtu:-1420} up
+    # The tunnel's own packets (marked) use the normal way out; the rest use table 200: the tunnel, or a dead end.
+    ip route add default dev $I table $T metric 1; ip route add blackhole default table $T metric 100
+    ip rule add fwmark $M table main pref 100; ip rule add table main suppress_prefixlength 0 pref 105; ip rule add table $T pref 110
+    cat /proc/sys/net/ipv6/conf/all/disable_ipv6 > /run/vpn.v6; echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
+    dns=$(sed -n 's/^[[:space:]]*DNS[[:space:]]*=//p' "$f" | tr ',' ' '); [ -n "$dns" ] || dns=10.2.0.1
+    cp /etc/resolv.conf /run/vpn.resolv 2>/dev/null; : > /run/vpn.dns; : > /etc/resolv.conf
+    for s in $dns; do case $s in *:*) ;; *) echo "nameserver $s" >> /etc/resolv.conf; echo "$s" >> /run/vpn.dns;; esac; done
+    echo "$f" > /run/vpn.on; echo "ok";;
+  down) down; echo "ok";;
+  status)
+    [ -f /run/vpn.on ] || { echo "off"; exit 0; }
+    h=$($W show $I latest-handshakes 2>/dev/null | awk '{print $2; exit}'); e=$($W show $I endpoints 2>/dev/null | awk '{print $2; exit}')
+    t=$($W show $I transfer 2>/dev/null | awk '{r+=$2; s+=$3} END {printf "%d %d", r/1048576, s/1048576}')
+    n=$(date +%s); if [ -z "$h" ] || [ "$h" = 0 ]; then echo "waiting $e $t"; elif [ $((n - h)) -gt 180 ]; then echo "stale $e $t $((n - h))"; else echo "on $e $t $((n - h))"; fi;;
+esac

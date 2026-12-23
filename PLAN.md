@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.33: built-in VPN (23 December)
+- Will chose Proton VPN Free. /bin/vpn (busybox sh): up FILE strips Address/DNS/MTU, wg setconf wg0, fwmark 51820; table 200 = default dev wg0 metric 1 + blackhole metric 100 (kill switch); rules pref 100 fwmark->main, 105 main suppress_prefixlength 0, 110 table 200 (busybox ip: no "not", tables <256; tested in a netns). DNS from the file (/run/vpn.dns; dhcp writes router DNS to /run/vpn.resolv instead while on), IPv6 disabled while on. down undoes all; status gives handshake age, endpoint, MB.
+- wireguard-tools-wg from Alpine (fetch.sh apkdeps, copied to /drv/bt/bin), kernel/drivers/net/wireguard in pick_drivers extra. vpn.rs: file in ~/system/vpn.conf (0600), import() newest WireGuard .conf from Downloads/Documents/sticks, set(on) remembers vpn_on, keep() every 10 s re-ups when wanted. Settings page 1 "VPN" section with Proton steps. Untested on hardware: no wireguard module in the build box.
+
 ## 0.20.32: release notes in About (23 December)
 - CHANGES.txt at the repo root (built from every GitHub release body; each release now prepends "VERSION, D Month YYYY" + NOTES.txt). settings.rs include_str!s it: About page shows "What's new in X" (latest_change(): this version's entry, else newest) and "Every past change" (Act::Do(44): writes /tmp/Wisp changes.txt, opens it in Code). Remember: prepend to CHANGES.txt with every release.
 
