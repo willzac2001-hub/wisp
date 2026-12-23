@@ -35,6 +35,25 @@ pub fn fetch(url: &str, p: &std::path::Path, size: u64, want: &str, on: &dyn Fn(
     loop { let k = s.read(&mut b).map_err(|e| format!("The download stopped: {e}"))?; if k == 0 { break } f.write_all(&b[..k]).map_err(e)?; c.update(&b[..k]); have += k as u64; on(have) }
     f.sync_all().map_err(e)?; let h: String = c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect(); if have != size || h != want { return Err(format!("{name} arrived damaged, so nothing was changed. Try again.")) } Ok(())
 }
+/// Like fetch, for big downloads on weak connections: keeps what has arrived in `p` and carries on from there with a
+/// Range request when the connection drops ("peer disconnected"), up to 30 times, even across restarts of Wisp.
+/// Checked against the size and SHA-256 at the end, as fetch is.
+pub fn fetch_resume(url: &str, p: &std::path::Path, size: u64, want: &str, on: &dyn Fn(u64)) -> Result<(), String> {
+    let name = url.rsplit('/').next().unwrap_or(url).split('?').next().unwrap_or(url); let e = |e: std::io::Error| format!("Couldn't save {name}: {e}"); let mut last = String::new();
+    for _try in 0..30 {
+        let have = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0); if have > size { let _ = std::fs::remove_file(p); continue }
+        if have == size { break }
+        let r = crate::web::net::big().get(url).header("Range", &format!("bytes={have}-")).call();
+        let mut r = match r { Ok(r) => r, Err(x) => { last = x.to_string(); std::thread::sleep(std::time::Duration::from_secs(3)); continue } };
+        let st = r.status().as_u16(); let from = if st == 206 { have } else if st == 200 { 0 } else { return Err(format!("{name} isn't available (error {st}).")) };
+        let mut f = std::fs::OpenOptions::new().create(true).write(true).append(from > 0).truncate(from == 0).open(p).map_err(e)?;
+        let mut s = r.body_mut().with_config().limit(size - from + 1).reader(); let mut b = vec![0; 1 << 17]; let mut got = from; on(got);
+        loop { match s.read(&mut b) { Ok(0) => break, Ok(k) => { f.write_all(&b[..k]).map_err(e)?; got += k as u64; on(got) } Err(x) => { last = x.to_string(); break } } }
+        f.sync_all().map_err(e)?; if got < size { std::thread::sleep(std::time::Duration::from_secs(2)) }
+    }
+    let have = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0); if have != size { return Err(format!("The download kept stopping ({last}). Press the button again: it carries on from {} MB.", have >> 20)) }
+    if hash(p).as_deref() != Some(want) { let _ = std::fs::remove_file(p); return Err(format!("{name} arrived damaged, so it was thrown away. Try again.")) } Ok(())
+}
 pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
     let d = dir(); let e = |e: std::io::Error| format!("Couldn't save the update: {e}"); if !d.join("start.img").exists() { return Err("This isn't running from a Wisp stick or drive.".into()) }
     say("Checking what changed…".into(), 0.0); let todo: Vec<_> = n.files.iter().filter(|f| hash(&d.join(&f.0)).as_deref() != Some(&f.2)).collect(); let total: u64 = todo.iter().map(|f| f.1).sum(); let mut got = 0u64; if todo.is_empty() { return Err("Those parts are already installed. Restart to use them.".into()) }

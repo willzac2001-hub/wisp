@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.38: .var with the safe, resumable downloads (23 December)
+- whatsie: "mkdirat(app): Permission denied". In memory mode /data is unmounted after loading and `full run` mounts it again, which loses the safe's bind of /safe/home over /data/home, so 0.20.31 bound the wrong (root-owned) .var. full-inner now uses /safe/home/.var when the safe is open, and chown -R 1000 when anything within 4 levels isn't the apps user's (ram::save writes files as root).
+- update::fetch_resume: Range requests, up to 30 tries, keeps the .part across restarts, hash at the end. ai.rs and maps.rs use it (Will's AI download kept failing with "peer disconnected" on mobile data).
+
 ## 0.20.37: offline map of South Wales (23 December)
 - src/maps/build-maps.py + .github/workflows/maps.yml (Publish maps, release "maps"): OS Data Hub downloads API (no key): VectorMapDistrict GeoTIFF Full Colour 10 km tiles (4000 px, 2.5 m/px) for E 220-360 km, N 160-240 km, Terrain 50 ASCII (nested zips) as heights + NW hill shading (x0.82-1.06), OS Open Names (populatedPlace/landform/hydrography/landcover). maps.bin = WISPMAP1 header, levels of 250 px JPEG tiles (2.5, 5, 10 ... m/px) with offset tables, then HGT1 int16 50 m grid, last u64 = HGT1 offset. Published: maps.bin 259 MB, names.tsv 7,922 names.
 - maps.rs: Map window (Apps card, ctl "maps", Cmd::Maps): picks the level just finer than the view and scales tiles (LRU 160), drag/wheel/+/-/arrows, search by name, grid ref or GPS, info bar with grid ref, lat/lon, height, OS attribution; Settings, Privacy download/remove (Do 247/248); maps::height_at for `wisp grid`. Checked headless with a one-square build.

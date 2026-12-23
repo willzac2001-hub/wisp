@@ -18,7 +18,7 @@ pub fn get() { { let mut s = STATE.lock().unwrap(); if s.0 { return } *s = (true
     let t = String::from_utf8_lossy(&l.body).into_owned(); let d = dir(); std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     for n in ["names.tsv", "maps.bin"] { let h = t.lines().find(|x| x.ends_with(n) && x.len() > 64).map(|x| x[..64].to_string()).ok_or("The maps list is incomplete.")?; let sz = t.lines().find_map(|x| x.strip_suffix(n).and_then(|s| s.trim().parse::<u64>().ok())).ok_or("The maps list is incomplete.")?;
         if crate::update::hash(&d.join(n)).as_deref() == Some(&h) { continue } let part = d.join(format!("{n}.part"));
-        crate::update::fetch(&format!("{base}/{n}"), &part, sz, &h, &|have| { STATE.lock().unwrap().1 = format!("Getting the map: {} of {} MB", have >> 20, sz >> 20); crate::ui::wake() })?; std::fs::rename(&part, d.join(n)).map_err(|e| e.to_string())?; } Ok(()) })();
+        crate::update::fetch_resume(&format!("{base}/{n}"), &part, sz, &h, &|have| { STATE.lock().unwrap().1 = format!("Getting the map: {} of {} MB", have >> 20, sz >> 20); crate::ui::wake() })?; std::fs::rename(&part, d.join(n)).map_err(|e| e.to_string())?; } Ok(()) })();
     *STATE.lock().unwrap() = (false, match r { Ok(()) => "Ready: open Map of South Wales in Apps.".into(), Err(e) => e }); crate::ui::wake() }); }
 pub fn remove() { for n in ["maps.bin", "names.tsv"] { let _ = std::fs::remove_file(dir().join(n)); } *STATE.lock().unwrap() = (false, "Removed.".into()) }
 
