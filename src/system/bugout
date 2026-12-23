@@ -1,0 +1,22 @@
+#!/bin/sh
+# Bug-out mode for text mode: offline guides, grid references and sun times. Everything here works with no internet.
+G=/usr/share/bugout
+case "$1" in
+  grid|sun) exec /bin/wisp "$@";;
+  ask) shift; . /etc/textrc; ask "$@"; exit;;
+  [0-9]*) f=$(ls $G/$(printf '%02d' "$1" 2>/dev/null)-*.txt 2>/dev/null | head -1); [ -n "$f" ] && exec less "$f"; echo "  No guide $1.";;
+  "") ;;
+  *) for f in $G/*.txt; do case "$f" in *"$1"*) exec less "$f";; esac; done; echo "  No guide about $1. Type bugout to see them.";;
+esac
+[ -n "$1" ] && exit
+echo; echo "  BUG-OUT MODE   (all offline)"; echo
+for f in $G/*.txt; do n=${f##*/}; printf '  %s  %s\n' "${n%%-*}" "$(head -1 "$f")"; done
+cat <<'H'
+
+  bugout 4            read guide 4 (q to stop, space for the next page)
+  bugout water        read the guide with that word in its name
+  bugout grid ST 180 766     grid reference to GPS position, or the other way: bugout grid 51.48 -3.18
+  bugout sun          sunrise and sunset today (bugout sun 51.9 -3.4 for elsewhere)
+  ask QUESTION        the offline AI (if it's on this stick)
+  Offline maps of South Wales with heights and rivers arrive in a coming update.
+H

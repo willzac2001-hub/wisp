@@ -1,0 +1,31 @@
+FINDING YOUR WAY WITHOUT A PHONE
+================================
+THE SUN
+It rises roughly in the east and sets roughly in the west. In the UK at midday (about 1pm in summer time,
+12 noon in winter) it's due south. Your shadow at midday points north.
+Shadow stick: push a stick upright, mark the tip of its shadow, wait 15 minutes, mark again. The line from the
+first mark to the second points roughly east.
+
+AT NIGHT
+Find the Plough (seven bright stars like a saucepan). The two stars at the end of the pan point up to
+Polaris, the North Star, about five times the gap between them. Polaris is always within a degree of north.
+
+WATCH METHOD (UK)
+Analogue watch, hour hand pointed at the sun: south is halfway between the hour hand and 12 o'clock
+(1 o'clock in summer time).
+
+IN SOUTH WALES
+- The valleys mostly run north to south: following a river downhill leads to roads, villages and the coast.
+- The M4 and the coast are to the south; the Brecon Beacons (Bannau Brycheiniog) are to the north.
+- Moorland weather changes fast. If the cloud comes down, stop and wait rather than wander.
+
+MAP AND COMPASS
+Set the map: turn it until features on it line up with what you see, or line the map's north up with the
+compass needle. Magnetic north in Wales is within a couple of degrees of grid north at the moment, so for
+walking you can ignore the difference (check the note on your map).
+Grid references: "along the corridor, then up the stairs": first the easting (left-right numbers), then the
+northing. In text mode, type: bugout grid to convert between grid references and latitude/longitude.
+
+LOST?
+Stop. Think. Look for a high point to see from. If you told someone your route, stay put: searchers start
+from your plan. In mountains, call 999 and ask for Police, then Mountain Rescue.

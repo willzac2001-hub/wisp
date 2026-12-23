@@ -112,6 +112,12 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.36: offline AI, Claude, bug-out guides (23 December)
+- .github/workflows/ai.yml (Publish offline AI): llama.cpp master built static on alpine:3.21 (LLAMA_BUILD_TOOLS on; llama-cli needs the server code), llama-avx2 and llama-basic (~21 MB), ai.txt (sha256 + sizes), into release "ai". Tested here: -sys/-p/-st/--simple-io works, 0.5B answers in ~3 s on 2 cores; the banner is cut with awk (print between "> " and "[ Prompt:").
+- ai.rs: Settings, Privacy, Offline AI downloads both programs (base_for("ai")) and a Qwen 2.5 GGUF (0.5B 491400032 74a4da8c…, 1.5B 1117320736 6a1a2eb6…) into /usb/wisp/ai, hash-checked; textrc ask copies the program to /tmp (FAT may not run it) and uses avx2 if the CPU has it.
+- askai.rs: `wisp claude Q` (key in ~/system/claude.key, 0600; second line optional model, default claude-haiku-5-5; `wisp claude key` stores it); minimal JSON in and out, tested.
+- bugout.rs: `wisp grid` (OSGB36 Helmert + TM, tested round trip, ST 180 766) and `wisp sun` (NOAA formula, tested Cardiff midsummer); src/bugout/*.txt ten guides into /usr/share/bugout; /bin/bugout menu.
+
 ## 0.20.35: text mode, docs brought up to date (23 December)
 - grub "Wisp, text only" (--id text, fbcon=map:0 wisp.text=1). init runs /bin/textmode before the desktop loop; exit 20 = desktop, 10/11 off/restart. textmode: Terminus console font by screen width (console-setup-linux, gunzipped into /usr/share/consolefonts), safe password prompt, offgrid/clock_sync/vpn_on from settings.txt, then sh -i with ENV=/etc/textrc: help, wifi (wpa_cli, now copied into start.img), net, vpn, files, show, bigger/smaller, ask/claude/bugout placeholders, desktop/off/restart.
 - README rewritten for the current build; READ-ME-FIRST.txt: Flathub, privacy and VPN, full browser tabs/side by side, stick-out, licences (WireGuard tools, BlueZ, BlueALSA, D-Bus, ALSA, hostapd, dnsmasq); developer guide doc and WISP-FOR-LLMS.md: apps are tabs/side by side now, handle resizing.

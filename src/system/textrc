@@ -31,10 +31,10 @@ ask() { d=/usb/wisp/ai; b=$d/llama-basic; grep -qw avx2 /proc/cpuinfo && [ -f $d
   [ -f "$b" ] && [ -n "$m" ] || { echo "  The offline AI isn't on this stick yet. On the desktop: Settings, Privacy, Offline AI."; return 1; }
   [ -x /tmp/llama ] || { cp "$b" /tmp/llama && chmod 755 /tmp/llama; } || return 1; b=/tmp/llama   # the stick may not run programs straight off it
   s="You are a helpful assistant running offline on Wisp, a small computer with no internet. Answer briefly and plainly. If you are not sure, say so."
-  if [ -n "$*" ]; then "$b" -m "$m" -t "$(nproc)" -c 4096 --temp 0.6 -sys "$s" -p "$*" -st --no-display-prompt --simple-io --log-disable 2>/dev/null; echo
+  if [ -n "$*" ]; then "$b" -m "$m" -t "$(nproc)" -c 4096 --temp 0.6 -sys "$s" -p "$*" -st --no-display-prompt --simple-io --log-disable 2>/dev/null | awk 'f && /^\[ Prompt:/ {exit} f {print} /^> / {f=1}'
   else echo "  Chatting with the offline AI. Ctrl+C to stop."; "$b" -m "$m" -t "$(nproc)" -c 4096 --temp 0.6 -sys "$s" --simple-io --log-disable 2>/dev/null; fi; }
 claude() { /bin/wisp claude "$@"; }
-bugout() { [ -x /bin/bugout ] && /bin/bugout "$@" || echo "  Bug-out mode arrives in a coming update."; }
+bugout() { /bin/bugout "$@"; }
 desktop() { echo 20 > /run/text.leave; exit; }
 off() { echo 10 > /run/text.leave; exit; }
 restart() { echo 11 > /run/text.leave; exit; }
