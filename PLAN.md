@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.32: release notes in About (23 December)
+- CHANGES.txt at the repo root (built from every GitHub release body; each release now prepends "VERSION, D Month YYYY" + NOTES.txt). settings.rs include_str!s it: About page shows "What's new in X" (latest_change(): this version's entry, else newest) and "Every past change" (Act::Do(44): writes /tmp/Wisp changes.txt, opens it in Code). Remember: prepend to CHANGES.txt with every release.
+
 ## 0.20.31: protect your stuff (22 December)
 - Unplug: message says when changes are memory-only (ram::unsaved or unsaved windows) + unplug sound; turning off with the stick out also counts ram::unsaved; stick back -> ram::save at once.
 - ram.rs STAY [".var"]: top-level .var isn't copied into /ram/home or saved from it (tidy doesn't touch it); full-inner binds /data/home/.var over the browser's ~/.var in memory mode.

@@ -1,0 +1,169 @@
+Wisp: what changed in each version, newest first.
+
+0.20.32, 23 December 2026
+Settings, About now shows what's new in this version, and Every past change lists every update so far, newest first.
+
+0.20.31, 22 December 2026
+Safer with the stick out: if you pull it while changes are only in memory, Wisp says so, warns before turning off, and saves everything the moment it's back. Running from memory, apps' own data (Steam, its games, app logins) now stays on the stick instead of filling memory. New start choice, Wisp without my changes (settings and start-up script left out), plus one-off restart buttons in Settings, Advanced: into the previous version, or without my changes.
+
+0.20.30, 22 December 2026
+The full browser's bottom bar now lists your open apps when more than one is open: click one to switch to it. The one showing is highlighted. The full browser pack updates for this.
+
+0.20.29, 22 December 2026
+Copy Flathub apps between PCs by USB stick: with another stick plugged in, the Flathub window offers Copy my apps to it, and on the other PC Install from it, so only small lists come over the network. Close the full browser first.
+
+0.20.28, 22 December 2026
+Two new choices in Settings, Browser: dark mode for the full browser, and its search engine (Brave Search, DuckDuckGo, Google, Bing, Startpage or Ecosia). Set in Wisp, they can't be reset by a Chromium update or a restart. The full browser pack updates for this.
+
+0.20.27, 22 December 2026
+Your Flathub apps show their own icons in the Apps window. Wisp keeps a copy, so the icons still show when the extra space isn't attached.
+
+0.20.26, 22 December 2026
+In the full browser, the volume keys now go through Wisp, so they work for Bluetooth headphones too, and the new level shows on the bar for a few seconds. Two apps side by side: Super+Left or Super+Right puts the app on that half, Super+Up goes back to one at a time. The full browser pack updates for this.
+
+0.20.25, 22 December 2026
+The Performance tab's memory graph now says what the total is made of: programs, and the copy of the stick held in memory when Wisp runs from memory. The hardware report shows the same, plus cache.
+
+0.20.24, 22 December 2026
+Faster start-up: the boot menu waits 2 seconds instead of 5 (unless you chose a time yourself), the start-up image unpacks about 0.6 s faster, the desktop no longer waits for the boot menu files to be checked, and starting from a PC's own drive finds it sooner.
+
+0.20.23, 22 December 2026
+Bluetooth headphones play sound: the part that sends sound to them was never being loaded, so the test sound, Wisp's own sounds and the full browser couldn't reach them, and their volume couldn't be read (it kept showing the default). This update fetches the 77 MB driver pack once, since it really changed.
+
+0.20.22, 21 December 2026
+Your Flathub apps now appear in the Apps window with an Open button, so Steam, whatsie and the rest open in one tap. Wisp remembers the list between starts.
+
+0.20.21, 21 December 2026
+Flathub apps open again when your safe is open: the full browser was looking for apps in the safe while they're installed in Wisp's extra space.
+
+0.20.20, 21 December 2026
+Flathub apps: Wisp now finds which version of an app is installed before opening it, instead of Flatpak guessing (its "master not installed" error). An app whose download stopped part-way now says to reinstall it. Smaller updates from 0.20.19 included.
+
+0.20.19, 21 December 2026
+Smaller updates: the 77 MB driver pack is now built the same way every time, so updates skip it unless the drivers really change. This update still fetches it once; after that most updates are about 11 MB.
+
+0.20.18, 21 December 2026
+The hardware report now shows each Flathub app launch and how it ended, which apps are installed, Steam's own logs and the X11 check, to find why Steam goes black and drops back to the browser.
+
+0.20.17, 21 December 2026
+New setting: Settings > Updates > Tell me as soon as a new version is out. Looks every 10 minutes and pops up a note when one is ready. Nothing installs until you say so.
+
+0.20.16, 21 December 2026
+Flathub downloads no longer get stopped while they're still going: Flatpak prints nothing during a download, so Wisp now watches the data actually arriving, and shows how much has come and how fast. New: Settings > Wi-Fi and network > Test the connection. Pings the router and the internet, times a lookup, downloads for 20 seconds and counts every second nothing arrived, then gives a plain verdict. Saved to Documents.
+
+0.20.15, 21 December 2026
+Flathub downloads queue: press Install on as many apps as you like. They download one at a time, each with Cancel, and a failed one shows why and has Retry. A download that stops moving for 2 minutes is stopped instead of hanging for ever, and the window never locks up. Mobile data and phone hotspots: big downloads that used to stall part-way should now get through. New setting: Settings > Screen and power > Size of full apps, for the full browser and Flathub apps on their own. Installs and the X11 helper are now recorded in the logs, so the hardware report shows what went wrong. Update the full browser after updating Wisp.
+
+0.20.14, 21 December 2026
+Full browser size: at in-between sizes like 150%, the screen now rounds up instead of down, so file pickers, dialogs and apps aren't tiny on a 4K screen, while web pages stay at your chosen size. Steam: it restarts itself after its first run, and that restart couldn't find it. Fixed. Sound: bigger sound buffers for Wisp's own sounds and the full browser, so playback doesn't crackle when the PC is busy. The report now says whether the X11 helper (Xwayland) is there and working. Update the full browser and the Flathub add-on after updating Wisp.
+
+0.20.13, 20 December 2026
+In the full browser, open apps now sit as tabs along the top, like a taskbar: click one to switch to it, or press Alt+Tab. Super+W closes just the app in front. Update the full browser after updating Wisp.
+
+0.20.12, 20 December 2026
+A flight recorder: Wisp now keeps the latest logs on the stick every 15 seconds, so if the PC freezes or crashes, they're still there after a restart. A kernel crash is also caught by the PC's firmware and collected at the next start. Both show up in the hardware report and in Settings > Advanced > Gather the logs.
+
+0.20.11, 20 December 2026
+Zip files: open one (or press Unzip in Files) to unpack it into a folder beside it, and press Zip on any file or folder to pack it up.
+
+0.20.10, 20 December 2026
+Flathub apps that need the older X11 system (VS Code, Steam and many games) now open instead of going black: Xwayland couldn't make its connection point before. The full browser no longer crashes at in-between sizes such as 125% or 150%: the screen uses a whole number and Chromium makes up the rest. Softer system sounds: rounder tones, quieter, no clicks, made at the rate sound chips actually run at so they aren't gritty. New Settings page, Advanced: your own start-up script, every setting as plain text, the logs gathered into one file, and the Terminal. Update the full browser after updating Wisp.
+
+0.20.9, 20 December 2026
+Apps and games that only work with the older X11 system (Steam, Minecraft's launcher and many others) can now show their windows: the full browser brings Xwayland, which starts the first time an app asks for it. Update the full browser after updating Wisp.
+
+0.20.8, 19 December 2026
+Flathub apps (Steam and the rest) open again when Wisp runs the full browser from memory: their folder wasn't attached then, so they opened to a black screen.
+
+0.20.7, 19 December 2026
+Sound through a screen (HDMI or DisplayPort): Wisp now switches it on (it starts switched off), and only lists the screen outputs that actually have a screen plugged in, marked 'plugged in'. Coming back from the full browser on NVIDIA cards no longer shows a striped, scrambled picture. The hardware report now includes the Flathub apps log and the sound switches.
+
+0.20.6, 19 December 2026
+The full browser is now the same size as Wisp itself (Settings → Screen and power → Size), so on a 4K screen it isn't all tiny. Update the full browser after updating Wisp.
+
+0.20.5, 19 December 2026
+Graphics cards: if the card's driver gave up at start-up (as it did on RTX cards before the full browser update brought their firmware), Wisp now gives it another go when the full browser starts. Performance → Live now has a graph for the graphics card: how busy it is (AMD and Intel), speed, temperature, power, video memory and fan, whatever the driver shows. The hardware report names the card and its driver too.
+
+0.20.4, 19 December 2026
+The full browser now brings the firmware that newer NVIDIA cards (RTX 20, 30 and 40 series) need, so their driver can start: proper screen size, 3D, and sound through HDMI. Update the full browser after updating Wisp.
+
+0.20.3, 19 December 2026
+Fixes installing the full browser and apps on a Wisp put beside Windows: it said this isn't a standard Wisp stick, because it tried to make space that was already there.
+
+0.20.2, 19 December 2026
+Wisp can now install itself into empty space on the same drive its small partition is on (it was hidden before), for PCs started from a partition rather than a stick.
+
+0.20.1, 19 December 2026
+Wisp can now go in empty space beside Windows (Apps, Rescue a PC), on built-in or USB drives, and waits for slow hard drives to appear. New: system sounds (start-up, shut-down, messages, charger in and out; Settings, Sound), a Wired network section on the Network page (cable, speed, address, router, new address, on/off), a start-up screen size setting for big screens before the graphics driver loads (Settings, Screen and power), and sizes up to 300%.
+
+0.20.0, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.19.1, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.19.0, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.18.2, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.18.1, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.18.0, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.17.2, 18 December 2026
+Fixes Wi-Fi that looked connected but had no internet. When Wisp switched quickly from one saved Wi-Fi to another (say from a work network to your phone), it kept the old address, so nothing got through. It now asks for a new one. Also, when a saved Wi-Fi lets you join but has no internet for about a minute, Wisp moves to another saved one in range and tells you, and the Wi-Fi you picked last now comes first.
+
+0.17.0, 18 December 2026
+New: Bluetooth, in Settings: headphones and speakers, keyboards, mice, game controllers, and your phone's internet over Bluetooth. Headphones show up on the Sound page. Also Wisp's own Wi-Fi network (Settings, Wi-Fi and network) for when there's no router: phones and other PCs join it and use Send files. A phone plugged in with USB tethering now shows as connected through your phone.
+
+0.16.1, 18 December 2026
+New: a Sound page in Settings, with the volume, a choice of speakers, headphones or a TV over HDMI, and a test sound. Sound and brightness now work as soon as Wisp starts, without opening the full browser first, because Wisp loads the graphics and sound drivers a few seconds after starting. That needs the full browser installed, and can be turned off on the Sound page.
+
+0.16.0, 17 December 2026
+New: the laptop sleeps when you close the lid (Settings, Power and screen), and the power menu has Sleep. Windows can be dragged by their title bar, resized at the edges and put side by side: drag one to the side of the screen, or use the Windows key with the arrow keys. They wobble while you drag them; Settings, Appearance turns that off. The speed test has a 3D graphics test, which needs the full browser installed, and now runs at full speed throughout. More AMD and older processors have their speed driver.
+
+0.15.0, 17 December 2026
+New: Code (on the home screen), an editor with coloured code and a Run button, and Python as an add-on of about 44 MB. Python apps made elsewhere can be added from Files with Add to Apps: Wisp reads requirements.txt (or works out what's needed), shows the size before downloading anything, and keeps the packages so the app works offline. Apps with windows (Tkinter, Qt, Pygame, Matplotlib) open inside Wisp. USB webcams and serial adapters have drivers now.
+
+0.14.0, 17 December 2026
+New: the Network window (search for Network, or type net in the Terminal). Where it goes lists every site your browser and apps connect to, who runs it, which are adverts or tracking, and the route there. Is it safe? checks for someone pretending to be the router, changed lookups and swapped certificates. Wi-Fi has a live signal meter, band choice, crowded channels and a test that finds the slow part. The notes stay in memory, go after an hour, and can be turned off.
+
+0.13.0, 17 December 2026
+New: Rescue a PC (search for it, or look in Apps). It shows how healthy a PC's drives are, copies files off them (BitLocker too, with its recovery key), clears junk, repairs, puts Windows back in the start-up list, tests memory, or erases a drive and installs Wisp. For a work PC, press Never touch this PC first. Also new: night light, in Settings, Power and screen. Update the full browser as well to get night light there. Files can now copy whole folders.
+
+0.12.0, 17 December 2026
+Wisp can now have a password. It can just lock the screen (Super+L, or by itself after a while), or encrypt your documents, settings, Wi-Fi passwords and browser logins as well, so a lost stick can't be read. It's off until you turn it on: open Settings, Password and security.
+
+0.11.0, 17 December 2026
+Stremio is now the full version, with its streaming server, so torrents play too. Get it from Apps: press Update if you already have Stremio, or Install. The first time it opens, press Allow when it asks about other apps on this device.
+
+0.10.1, 17 December 2026
+Fixes Wisp feeling slow after the full browser has been open: it now draws straight through the graphics driver. Messages no longer say "stick" when Wisp is on this PC's own drive, and the drive goes by its own name, such as "Kingston SSD". Files shows how much room is left.
+
+0.10.0, 17 December 2026
+Put Wisp on this PC's own drive, inside the Linux that's already there, with no partitioning: Settings, Updates. Search on the home screen finds your files, apps, games and settings. Click the clock for a calendar, volume and brightness. Print Screen takes a picture. Stremio is in Apps. Fixes downloads in the full browser, and Wi-Fi power saving that could slow things down. Press Update it in Settings, Browser too.
+
+0.9.0, 16 December 2026
+Moonlight: play your gaming PC's games on any PC with Wisp. It's in the new Apps window on the home screen, with four small games: Solitaire, Mines, Snake and Tiles. Press Update it in Settings, Browser first: that adds game controllers. Also fixes Super+Tab not working after the full browser had been closed and opened again.
+
+0.8.0, 16 December 2026
+Send files to and from your phone or another PC: press Send files on the home screen and scan the code. The full browser now has a bar with the time, battery, Wi-Fi and a way back to Wisp: press Update it in Settings, Browser to get it.
+
+0.7.1, 16 December 2026
+Smoother mouse pointer, and Wisp can copy itself to a faster or bigger stick: Settings, Updates. From 0.7: Super+Tab flips between Wisp and the full browser, and there's a This PC page. Press Update it in Settings, Browser too.
+
+0.7.0, 16 December 2026
+Super+Tab flips between Wisp and the full browser without closing it. New This PC page: battery, temperatures and controls (click the battery in the bar). Restart into BIOS settings from the power menu. Afterwards, press Update it in Settings, Browser.
+
+0.6.0, 16 December 2026
+Speed. The full browser now runs from memory and can use the graphics chip for video: after updating Wisp, press Update it in Settings, Browser. Typing comes first while pages load, and Wi-Fi and the processor stop napping while you work.
+
+0.5.0, 16 December 2026
+Wisp's own browser is much faster on big sites such as GitHub. New and optional: a full browser (Chromium) for sites it can't manage, in Settings, Browser.
+
+0.4.0, 16 December 2026
+JavaScript in the browser, apps and games you can add yourself, and unplugging the stick no longer causes trouble.

@@ -1,1 +1,1 @@
-Safer with the stick out: if you pull it while changes are only in memory, Wisp says so, warns before turning off, and saves everything the moment it's back. Running from memory, apps' own data (Steam, its games, app logins) now stays on the stick instead of filling memory. New start choice, Wisp without my changes (settings and start-up script left out), plus one-off restart buttons in Settings, Advanced: into the previous version, or without my changes.
+Settings, About now shows what's new in this version, and Every past change lists every update so far, newest first.

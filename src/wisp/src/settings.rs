@@ -91,6 +91,11 @@ enum Act { /** Bluetooth and hotspot: what to do, and to which device */ Bt(u8, 
 struct Opt { page: usize, title: &'static str, key: &'static str, def: i64, vals: &'static [(&'static str, i64)], note: &'static str }
 const ONOFF: &[(&str, i64)] = &[("On", 1), ("Off", 0)];
 const SPEED: &[(&str, i64)] = &[("Slowest", 1), ("Slow", 2), ("Normal", 3), ("Fast", 4), ("Fastest", 5)];
+/// Every version's release notes, newest first (kept in CHANGES.txt at the top of the source, added to with each release).
+pub const CHANGES: &str = include_str!("../../../CHANGES.txt");
+/// This version's notes: (version, what changed). Falls back to the newest entry.
+fn latest_change() -> (&'static str, &'static str) { let me = env!("CARGO_PKG_VERSION"); let mut first = None;
+    for e in CHANGES.split("\n\n").skip(1) { let Some((head, body)) = e.split_once('\n') else { continue }; let v = head.split(',').next().unwrap_or(""); if v == me { return (v, body.trim()) } first.get_or_insert((v, body.trim())); } first.unwrap_or((me, "No notes for this version.")) }
 const PAGES: [(&str, Icon); 15] = [("Appearance", Icon::Image), ("Wi-Fi and network", Icon::Web), ("Trackpad and mouse", Icon::Pad), ("Keyboard", Icon::Keys), ("Documents", Icon::Doc), ("Browser", Icon::Search), ("Screen and power", Icon::Power), ("Date and time", Icon::Clock), ("Boot menu", Icon::Menu), ("Updates", Icon::Reload), ("About", Icon::Gear), ("Password and security", Icon::Lock), ("Sound", Icon::Sound), ("Bluetooth", Icon::Bt), ("Advanced", Icon::Gear)];
 /// The order they're listed in.
 const ORDER: [usize; 15] = [0, 1, 13, 2, 3, 4, 5, 6, 12, 11, 7, 8, 9, 10, 14];
@@ -197,6 +202,7 @@ impl Settings {
                 0..=10 if self.page == 7 => { put("zone", &n.to_string()); crate::clock::set_zone(n as usize) }
                 20 => { let _ = std::process::Command::new("/bin/sh").arg("-c").arg("timeout 15 ntpd -n -q -p pool.ntp.org -p time.cloudflare.com").spawn().map(|mut c| std::thread::spawn(move || { let _ = c.wait(); })); cx.toast("Asking the internet for the time…") }
                 245 | 246 => { crate::boot::set_env("once", if n == 245 { "more>old" } else { "more>plain" }); cx.cmds.push(Cmd::Reboot) }
+                44 => { let f = std::path::PathBuf::from("/tmp/Wisp changes.txt"); let _ = std::fs::write(&f, CHANGES); cx.cmds.push(Cmd::Code(Some(f), 0)) }
                 240 => cx.cmds.push(Cmd::Code(Some(crate::advanced::ensure_script()), 0)), 241 => { flush(true); cx.cmds.push(Cmd::Code(Some(file()), 0)) } 243 => { load(); cx.toast("Settings reloaded") }
                 242 => { let p = crate::advanced::logs(); cx.cmds.push(Cmd::Code(Some(p), 0)) } 244 => cx.cmds.push(Cmd::Term),
                 233 => crate::nettest::start(),
@@ -309,7 +315,8 @@ impl App for Settings {
                     for i in asks { p.text(match i { 0 => if self.sec == 2 { "Current password" } else { "Your password" }, 1 => "New password", _ => "The same again" }, col::soft()); let r = Rect::new(x, p.y - s(4), p.w.min(s(360)), s(36)); p.c.boxed(r, s(6), s(1), if self.word == *i { col::acc() } else { col::line() }, col::paper()); self.words[*i].draw(p.c, r, ui(14.0), self.word == *i, "", cxr.blink); p.hits.add(r, Act::Word(*i)); p.y += s(40) }
                     if !self.msg.is_empty() { p.text(&self.msg, col::bad()) } p.y += s(4); if self.sec == 1 { p.button("Lock and encrypt my files", Act::Sec(11), true); p.y -= s(4) } else { p.button(match self.sec { 2 => "Change it", 3 => "Remove it", 4 => "Encrypt my files", _ => "Stop encrypting" }, Act::Sec(12), true) }
                     let mut v = vec![]; if self.sec == 1 { v.push(("Only lock the screen".to_string(), Act::Sec(10), false)) } v.push((if self.words[1].secret { "Show what I type" } else { "Hide it" }.into(), Act::SecShow, false)); v.push(("Cancel".into(), Act::Sec(0), false)); p.chips(v) } }
-            10 => { for l in crate::perf::info().lines() { p.text(l, col::soft()) } p.text(&format!("Screen      {} x {}", p.c.w, p.c.h), col::soft()); p.y += s(10); p.button("Save hardware report", Act::Do(40), false); p.y -= s(6); p.text("Lists this PC's parts and drivers in a text file, for sorting out things that don't work.", col::soft()); p.y += s(8); p.button("Open Performance", Act::Do(41), false); if self.msg == "reset" { p.button("Yes, reset every setting", Act::Do(43), true) } else { p.button("Reset all settings", Act::Do(42), false) } }
+            10 => { let (v, rest) = latest_change(); p.head(&format!("What's new in {v}")); p.text(rest, col::ink()); p.button("Every past change", Act::Do(44), false); p.y += s(10); p.head("This PC");
+                for l in crate::perf::info().lines() { p.text(l, col::soft()) } p.text(&format!("Screen      {} x {}", p.c.w, p.c.h), col::soft()); p.y += s(10); p.button("Save hardware report", Act::Do(40), false); p.y -= s(6); p.text("Lists this PC's parts and drivers in a text file, for sorting out things that don't work.", col::soft()); p.y += s(8); p.button("Open Performance", Act::Do(41), false); if self.msg == "reset" { p.button("Yes, reset every setting", Act::Do(43), true) } else { p.button("Reset all settings", Act::Do(42), false) } }
             _ => {} }
         self.tall = p.y + self.scroll - body.y + s(30); for h in &mut self.hits.v[first..] { h.0 = h.0.inter(body) }
         if self.tall > body.h { let t = (body.h * body.h / self.tall).max(s(36)); let r = Rect::new(body.x + body.w - s(11), body.y + (body.h - t) * self.scroll / (self.tall - body.h).max(1), s(7), t); c.round(r, s(4), col::faint()) } c.clip = old;
@@ -329,3 +336,4 @@ impl App for Settings {
         }
     }
 }
+#[cfg(test)] mod change_tests { #[test] fn latest_has_notes() { let (v, b) = super::latest_change(); assert!(!v.is_empty() && b.len() > 20, "{v}: {b}"); assert!(super::CHANGES.contains("0.20.30, 22 December 2026")); } }
