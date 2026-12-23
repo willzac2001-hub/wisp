@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.35: text mode, docs brought up to date (23 December)
+- grub "Wisp, text only" (--id text, fbcon=map:0 wisp.text=1). init runs /bin/textmode before the desktop loop; exit 20 = desktop, 10/11 off/restart. textmode: Terminus console font by screen width (console-setup-linux, gunzipped into /usr/share/consolefonts), safe password prompt, offgrid/clock_sync/vpn_on from settings.txt, then sh -i with ENV=/etc/textrc: help, wifi (wpa_cli, now copied into start.img), net, vpn, files, show, bigger/smaller, ask/claude/bugout placeholders, desktop/off/restart.
+- README rewritten for the current build; READ-ME-FIRST.txt: Flathub, privacy and VPN, full browser tabs/side by side, stick-out, licences (WireGuard tools, BlueZ, BlueALSA, D-Bus, ALSA, hostapd, dnsmasq); developer guide doc and WISP-FOR-LLMS.md: apps are tabs/side by side now, handle resizing.
+
 ## 0.20.34: Privacy page (23 December)
 - Settings page 15 "Privacy" (ORDER: after Wi-Fi). Opts offgrid (update::daily/often return), clock_sync (vpn::privacy() keeps /run/no-clock-sync; dhcp skips ntpd), full_quiet def 1 (full::search_policy now builds one policy JSON: quiet keys false + NetworkPredictionOptions 2, plus the search engine). Page lists Wisp's own automatic connections (all github.com or the NTP servers) and opens the Network window's live view. Online check is local (/proc/net/route).
 

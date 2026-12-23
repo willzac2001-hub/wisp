@@ -1,0 +1,34 @@
+# Commands for Wisp's text mode (read by its shell at start). Plain words, short answers.
+PS1='wisp> '; cd /usb/Documents 2>/dev/null; export HOME=/usb TERM=linux
+W="wpa_cli -p /run/wpa"; card() { for p in /sys/class/net/*; do [ -e $p/phy80211 ] && { echo ${p##*/}; return; }; done; }
+help() { cat <<'H'
+  wifi              list Wi-Fi networks          wifi NAME     join one (asks the password)
+  net               are we online, and how       vpn on|off    the VPN (set up from the desktop first)
+  ask QUESTION      the AI on this PC, offline   claude QUESTION   Claude over the internet (your API key)
+  bugout            maps, compass and survival guides, all offline
+  files             what's in Documents          show FILE     show a file (q to stop)
+  bigger / smaller  letter size                  clear         clear the screen
+  desktop           start the normal Wisp        off / restart
+  Anything else is an ordinary command (busybox): ls, cp, mv, ping, top, vi…
+H
+}
+wifi() { i=$(card); [ -n "$i" ] || { echo "  No Wi-Fi card found."; return 1; }
+  if [ -z "$1" ]; then $W -i $i scan >/dev/null; sleep 3; $W -i $i scan_results | awk -F'\t' 'NF>=5 && $5!="" && !s[$5]++ {q=$3+0; b=(q>-60)?"strong":(q>-75)?"ok":"weak"; printf "  %-32s %s%s\n", $5, b, ($4 ~ /WPA|WEP|SAE/)?"":"  (open)"}' | head -25; return; fi
+  printf '  Password (empty for an open network): '; stty -echo; read -r pw; stty echo; echo
+  n=$($W -i $i add_network | tail -1); $W -i $i set_network $n ssid "\"$1\"" >/dev/null
+  if [ -n "$pw" ]; then $W -i $i set_network $n psk "\"$pw\"" >/dev/null; else $W -i $i set_network $n key_mgmt NONE >/dev/null; fi; pw=
+  $W -i $i select_network $n >/dev/null; $W -i $i save_config >/dev/null
+  t=0; while [ $t -lt 20 ]; do $W -i $i status | grep -q '^wpa_state=COMPLETED' && { sleep 3; echo "  Joined $1."; net; return; }; sleep 1; t=$((t + 1)); done; echo "  Couldn't join $1. Check the password and try again."; }
+net() { a=$(ip -4 addr show | awk '/inet / && $2 !~ /^127/ {print $2; exit}'); [ -n "$a" ] || { echo "  Offline."; return 1; }
+  echo "  Address $a$( [ -f /run/vpn.on ] && echo ', through the VPN')."; ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 && echo "  The internet answers." || echo "  Connected, but the internet doesn't answer (blocked, or a sign-in page)."; }
+vpn() { case $1 in on) [ -f /usb/system/vpn.conf ] || { echo "  Set the VPN up on the desktop first (Settings, Wi-Fi and network)."; return 1; }; r=$(/bin/vpn up /usb/system/vpn.conf); [ "$r" = ok ] && echo "  VPN on." || echo "  ${r#no }";; off) /bin/vpn down >/dev/null; echo "  VPN off.";; *) /bin/vpn status;; esac; }
+files() { ls -p /usb/Documents | sed 's/^/  /'; }
+show() { [ -f "$1" ] && less "$1" || echo "  No file called $1 here. Type files to see what there is."; }
+bigger() { setfont /usr/share/consolefonts/Uni2-Terminus32x16.psf; }
+smaller() { setfont /usr/share/consolefonts/Uni2-Terminus16.psf; }
+ask() { if [ -x /drv/ai/ask ] || [ -x /usb/wisp/ai/ask ]; then "$( [ -x /drv/ai/ask ] && echo /drv/ai/ask || echo /usb/wisp/ai/ask )" "$*"; else echo "  The offline AI isn't on this stick yet: it arrives in a coming update."; fi; }
+claude() { [ -x /bin/askclaude ] && /bin/askclaude "$*" || echo "  Asking Claude arrives in a coming update."; }
+bugout() { [ -x /bin/bugout ] && /bin/bugout "$@" || echo "  Bug-out mode arrives in a coming update."; }
+desktop() { echo 20 > /run/text.leave; exit; }
+off() { echo 10 > /run/text.leave; exit; }
+restart() { echo 11 > /run/text.leave; exit; }

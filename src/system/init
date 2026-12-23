@@ -84,6 +84,10 @@ echo $pack > /run/pack
   for t in 2 4 8; do sleep $t; load; done
 ) >/dev/null 2>&1 &
 
+# Text mode (boot menu, "Wisp, text only"): a big-lettered prompt instead of the desktop, until "desktop" is typed.
+case "$opt" in *wisp.text*) [ -n "$splash" ] && { kill $splash 2>/dev/null; wait $splash 2>/dev/null; splash=; }
+  /bin/textmode; r=$?; case $r in 10|11) pkill -9 -u 1000; sync; [ -e /run/vpn.on ] && /bin/vpn down; [ -e /run/safe.open ] && /bin/safe close; umount /media/* 2>/dev/null; umount -l /lib/modules /lib/firmware /drv 2>/dev/null; sync; umount /data 2>/dev/null; mount -o remount,ro /usb 2>/dev/null; [ $r = 10 ] && poweroff -f; reboot -f;; esac;;
+esac
 first=1
 while :; do
   [ -n "$splash" ] && { kill $splash 2>/dev/null; wait $splash 2>/dev/null; splash=; }

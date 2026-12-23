@@ -7,6 +7,8 @@ STARTING IT
  3. Pick the USB stick. Wisp does not touch the PC's own disk.
 
  If the screen looks wrong, press Esc as it starts and pick another screen size.
+ The boot menu waits 2 seconds (Settings, Boot menu changes this). Under More choices: the version before the last
+ update, and "Wisp, without my changes" (settings and start-up script left out) for when a change stops it working.
 
 USING IT
   Super (Windows key)  home screen      Ctrl+N  new document     Ctrl+O  files
@@ -19,6 +21,7 @@ USING IT
                   JS button = JavaScript on or off for this site.
   Terminal: type help. To update: update   (first time: update from yourname/wisp)
   Wi-Fi: click "Offline" at the bottom right.
+  What's new: Settings, About shows this version's changes and every past one.
 
 ON THE PC'S OWN DRIVE (optional)
   Settings, Updates, Put Wisp on this PC's own drive. It needs a Linux already there, such as Linux Mint, on an
@@ -43,11 +46,30 @@ FULL BROWSER (optional)
   Open it from the home screen, or with the globe button in Wisp's browser to take the page along.
   Super+Tab (or three fingers up on the trackpad) flips between it and Wisp with both open.
   To close it: close its window, or press Super+Q. If it seems stuck: Ctrl+Alt+Backspace.
+  Apps open as tabs along the top and are listed on the bottom bar: click one to switch, or Alt+Tab.
+  Super+Left or Super+Right puts the app on that half of the screen; Super+Up goes back to one at a time.
+  Dark mode and the search engine (Brave Search and others) are set in Settings, Browser, so they never reset.
   It uses the empty space at the end of this stick, which Windows will show as an unknown partition.
   If Windows offers to format it, say no. Logins are kept there unencrypted.
   On PCs with 6 GB of memory or more it runs from memory, and saves logins to the stick every couple of minutes
-  and when you close it. Shut down from Wisp's menu rather than by holding the power button.
+  and when you close it. Apps' own data (Steam and its games) stays on the stick instead of filling memory.
+  Shut down from Wisp's menu rather than by holding the power button.
   Update it now and then, because browsers need security fixes.
+
+FLATHUB APPS (optional, needs the full browser)
+  Steam, VLC, WhatsApp clients and thousands more. Settings, Browser, then Flathub apps (or Apps, Find more).
+  Downloads queue up; a stalled one can be retried and carries on where it stopped. Installed apps are in the
+  Apps window with their icons, and open inside the full browser's screen.
+  To another PC without downloading again: plug in a spare stick, close the full browser, and in Flathub apps press
+  Copy my apps to it. On the other PC, Install from it.
+
+PRIVACY AND VPN
+  Wisp has no accounts and sends no usage reports. Settings, Privacy lists everything it connects to by itself
+  (update checks and setting the clock) with a switch for each, and Off-grid mode stops them all.
+  "Every connection, live" shows where this PC's data is going, app by app.
+  VPN: Settings, Wi-Fi and network, VPN. Make a free account at protonvpn.com, download a WireGuard file for Linux
+  (a Free server), and press Use the VPN file I downloaded. It stays on after restarts. If it drops, everything is
+  blocked rather than going out without it. Turn it off to sign in to hotel or cafe Wi-Fi, then back on.
 
 MOVING TO ANOTHER STICK
   Settings, Updates, Copy Wisp to another stick. Everything on the other stick is erased.
@@ -58,10 +80,11 @@ APPS
   Programs: self-contained ("static" or "musl") 64-bit Linux programs. They run in a window
   with full control of this PC, so only add ones you trust.
   In Files, pick one and choose "Add to Apps". Or in the Terminal: apps add FILE
-  Windows programs, Steam and ordinary Linux desktop apps don't work.
+  Windows programs don't work. Steam and ordinary Linux desktop apps come from Flathub (above).
 
 IF THE STICK COMES OUT
-  Wisp carries on, and tells you. Plug it back in and saving works again by itself.
+  Wisp carries on, and tells you, including when your latest changes are only in memory. Plug it back in and
+  everything changed meanwhile is saved at once. Flathub apps stop until it's back, since they live on the stick.
   Don't pull it out while something is being saved.
 
 YOUR FILES
@@ -70,9 +93,10 @@ YOUR FILES
 
 LICENCES
   Wisp's own code is yours. It includes: the Linux kernel 6.12, firmware, shim and GRUB from
-  Debian 13; the QuickJS JavaScript engine (MIT); BusyBox, wpa_supplicant, OpenSSL and musl from Alpine Linux; Liberation, Carlito,
+  Debian 13; the QuickJS JavaScript engine (MIT); BusyBox, wpa_supplicant, OpenSSL, musl, WireGuard tools, BlueZ,
+  BlueALSA, D-Bus, ALSA, hostapd and dnsmasq from Alpine Linux; Liberation, Carlito,
   Caladea and DejaVu fonts; e2fsprogs; and Rust libraries under MIT/Apache/BSD/MPL licences. The kernel,
   GRUB and BusyBox are GPL: if you give Wisp to others, also point them to the source code at
   https://sources.debian.org and https://git.alpinelinux.org
-  The full browser is Chromium and other packages from Debian 13, unchanged. Their licences are
+  The full browser is Chromium, sway, Flatpak and other packages from Debian 13, unchanged. Their licences are
   listed at https://metadata.ftp-master.debian.org/changelogs
