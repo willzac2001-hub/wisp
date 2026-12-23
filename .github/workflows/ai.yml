@@ -1,0 +1,36 @@
+# Builds the offline AI for Wisp's text mode: llama.cpp's command-line chat, as one static program that needs nothing
+# else (built on Alpine with musl), in two forms: for processors with AVX2 (most from 2013 on) and for older ones.
+# It replaces the files of the fixed release "ai", which never counts as the latest Wisp. Wisp downloads the program
+# from there and the model (Qwen 2.5, Apache 2.0 licence) from Hugging Face, both checked against SHA-256.
+name: Publish offline AI
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ai:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build llama.cpp, static
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD/out:/out" alpine:3.21 sh -ec '
+            apk add --no-cache build-base cmake git linux-headers >/dev/null
+            git clone --depth 1 https://github.com/ggml-org/llama.cpp /src; cd /src; git rev-parse HEAD > /out/llama-commit.txt
+            for v in avx2 basic; do
+              x="-DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF"; [ $v = avx2 ] && x="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
+              cmake -S . -B b$v -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+                -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF $x -DCMAKE_EXE_LINKER_FLAGS="-static" >/dev/null
+              cmake --build b$v --target llama-cli -j"$(nproc)" >/dev/null
+              strip b$v/bin/llama-cli; cp b$v/bin/llama-cli /out/llama-$v
+            done
+            cp LICENSE /out/llama-LICENSE.txt'
+          file out/llama-*; ls -la out
+          ( cd out && sha256sum llama-avx2 llama-basic > ai.txt && stat -c "%s %n" llama-avx2 llama-basic >> ai.txt ); cat out/ai.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ai >/dev/null 2>&1 || gh release create ai --target "$GITHUB_SHA" --prerelease --latest=false --title "Offline AI for Wisp" --notes "llama.cpp for Wisp's text mode (MIT licence). Install it from Wisp: Settings, Privacy, Offline AI. Nothing here needs downloading by hand."
+          gh release upload ai --clobber out/llama-avx2 out/llama-basic out/ai.txt out/llama-LICENSE.txt out/llama-commit.txt
