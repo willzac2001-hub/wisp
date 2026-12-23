@@ -54,7 +54,9 @@ pub fn fetch_resume(url: &str, p: &std::path::Path, size: u64, want: &str, on: &
     let have = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0); if have != size { return Err(format!("The download kept stopping ({last}). Press the button again: it carries on from {} MB.", have >> 20)) }
     if hash(p).as_deref() != Some(want) { let _ = std::fs::remove_file(p); return Err(format!("{name} arrived damaged, so it was thrown away. Try again.")) } Ok(())
 }
-pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
+pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> { put(n, say, true) }
+/// keep: move what's replaced into old/ (the version to go back to). A reinstall doesn't, so going back still works.
+fn put(n: &News, say: &dyn Fn(String, f32), keep: bool) -> Result<(), String> {
     let d = dir(); let e = |e: std::io::Error| format!("Couldn't save the update: {e}"); if !d.join("start.img").exists() { return Err("This isn't running from a Wisp stick or drive.".into()) }
     say("Checking what changed…".into(), 0.0); let todo: Vec<_> = n.files.iter().filter(|f| hash(&d.join(&f.0)).as_deref() != Some(&f.2)).collect(); let total: u64 = todo.iter().map(|f| f.1).sum(); let mut got = 0u64; if todo.is_empty() { return Err("Those parts are already installed. Restart to use them.".into()) }
     for (name, size, want) in todo.iter().copied() {
@@ -62,6 +64,7 @@ pub fn install(n: &News, say: &dyn Fn(String, f32)) -> Result<(), String> {
         if let Err(x) = r { for f in PARTS { let _ = std::fs::remove_file(d.join(format!("new-{f}"))); } return Err(x) }
     }
     // Everything is here and checked. Swap it in, keeping what it replaces.
+    say("Installing…".into(), 1.0); if !keep { for f in &todo { std::fs::rename(d.join(format!("new-{}", f.0)), d.join(&f.0)).map_err(e)? } unsafe { libc::sync() } return Ok(()) }
     say("Installing…".into(), 1.0); let old = d.join("old"); std::fs::create_dir_all(&old).map_err(e)?; for f in PARTS { let _ = std::fs::remove_file(old.join(f)); }
     for f in &todo { std::fs::rename(d.join(&f.0), old.join(&f.0)).map_err(e)?; std::fs::rename(d.join(format!("new-{}", f.0)), d.join(&f.0)).map_err(e)? }
     let _ = std::fs::write(old.join("version.txt"), VERSION); crate::boot::set_env("trial", "1"); unsafe { libc::sync() } Ok(())
@@ -72,6 +75,16 @@ fn earlier() -> Option<String> { let d = dir().join("old"); if PARTS.iter().any(
 /// Put the previous version back (and keep this one as the "previous").
 pub fn go_back() -> Result<String, String> { let v = previous().ok_or("There's no earlier version to go back to.")?; let (d, o) = (dir(), dir().join("old")); let e = |e: std::io::Error| e.to_string(); for f in PARTS { if o.join(f).exists() { let t = d.join(format!("swap-{f}")); std::fs::rename(d.join(f), &t).map_err(e)?; std::fs::rename(o.join(f), d.join(f)).map_err(e)?; std::fs::rename(&t, o.join(f)).map_err(e)? } } let _ = std::fs::write(o.join("version.txt"), VERSION); crate::boot::set_env("trial", "0"); unsafe { libc::sync() } Ok(v.trim().into()) }
 /// Check, or check and install, on a background thread.
+/// Puts this version's files back from the release, for when something seems broken after an update. Parts that are
+/// already right (same SHA-256) aren't downloaded again, so it's quick when nothing is damaged.
+pub fn reinstall(s: &Shared) {
+    { let mut g = s.lock().unwrap(); if g.busy { return } g.busy = true; g.done = 0.0; g.line = "Checking this version's files…".into() } let s = s.clone();
+    std::thread::spawn(move || {
+        let r = check().and_then(|n| { if newer(&n.version, VERSION) { return Ok(format!("Version {} is out: press Install to get it instead.", n.version)) } if n.version.trim() != VERSION { return Err(format!("The newest published version is {}, not this one ({VERSION}), so it can't be put back from there.", n.version)) }
+            let s2 = s.clone(); match put(&n, &move |l, d| { let mut g = s2.lock().unwrap(); g.line = l; g.done = d; drop(g); crate::ui::wake() }, false) { Err(x) if x.starts_with("Those parts") => return Ok("All of this version's files are fine, so nothing needed putting back.".into()), r => r? } s.lock().unwrap().ready = true; Ok(format!("Version {VERSION} is put back. Restart to use it.")) });
+        let mut g = s.lock().unwrap(); g.busy = false; g.line = match r { Ok(t) | Err(t) => t }; drop(g); crate::ui::wake()
+    });
+}
 pub fn start(s: &Shared, install_it: bool) {
     { let mut g = s.lock().unwrap(); if g.busy { return } g.busy = true; g.done = 0.0; g.line = "Looking for updates…".into() } let s = s.clone();
     std::thread::spawn(move || {

@@ -1,5 +1,8 @@
 Wisp: what changed in each version, newest first.
 
+0.20.40, 23 December 2026
+Flathub apps such as whatsie and Steam open again when Wisp runs from memory (they said Permission denied): the app launcher now brings their own data folder along. New in Settings, Updates: Reinstall this version, which puts back any of this version's files that are damaged or missing, and keeps the version you can go back to.
+
 0.20.39, 23 December 2026
 The offline AI now uses models from Ollama's library (ollama.com). Settings, Privacy, Offline AI: Simple picks a model for this PC's memory (Tiny, Light for laptops, Heavier for desktops); Advanced takes any model name from ollama.com/library, such as gemma3:4b or llama3.1:8b. Models of 4 GB and over go in Wisp's extra space, as the stick can't hold them. Downloads carry on after a dropped connection.
 

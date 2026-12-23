@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.40: the real .var fix; reinstall (23 December)
+- 0.20.38 didn't fix "mkdirat(app): Permission denied". The cause was in `full fp run`: inside sway's namespace it did `mount --bind /home/wisp $X/home/wisp`, which is not recursive, so the .var bind from full-inner (and Documents) was dropped and the app saw the empty root-owned /ram/home/.var underneath. Now --rbind in both fp paths, and full-inner chowns that underlying folder too.
+- update::reinstall (Settings, Updates, Do 34): same-version install of parts whose hash differs; doesn't touch old/, so going back still works. install() is now put(n, say, keep=true).
+
 ## 0.20.39: offline AI from Ollama's library (23 December)
 - Will asked for Ollama models with simple (by memory) and advanced (any model) modes. No Ollama program: its registry is OCI, so the manifest (registry.ollama.ai/v2/<ns>/<model>/manifests/<tag>) gives the model layer's sha256 and size, and the blob (redirects to R2, Range works) is a plain GGUF that the existing llama.cpp runs.
 - ai.rs: TIERS Tiny qwen2.5:0.5b / Light llama3.2:3b (8 GB+) / Heavier qwen2.5:7b (24 GB+); any name typed (Settings text box, Act::AiName); refuses models bigger than memory; 4 GB+ go to /data/ai (FAT limit), so textrc's ask mounts the space with `full space` if needed. Settings key ai_model. Buttons Do 249, 252, 253, 254.
