@@ -1,5 +1,8 @@
 Wisp: what changed in each version, newest first.
 
+0.20.39, 23 December 2026
+The offline AI now uses models from Ollama's library (ollama.com). Settings, Privacy, Offline AI: Simple picks a model for this PC's memory (Tiny, Light for laptops, Heavier for desktops); Advanced takes any model name from ollama.com/library, such as gemma3:4b or llama3.1:8b. Models of 4 GB and over go in Wisp's extra space, as the stick can't hold them. Downloads carry on after a dropped connection.
+
 0.20.38, 23 December 2026
 Flathub apps open again with the safe open in memory mode (whatsie said Permission denied): their data now comes from the safe, and is handed back to the apps user if it was saved as the system's. The offline AI and map downloads now carry on from where they stopped when the connection drops, instead of starting again, even after a restart.
 

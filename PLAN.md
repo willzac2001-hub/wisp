@@ -112,6 +112,11 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.39: offline AI from Ollama's library (23 December)
+- Will asked for Ollama models with simple (by memory) and advanced (any model) modes. No Ollama program: its registry is OCI, so the manifest (registry.ollama.ai/v2/<ns>/<model>/manifests/<tag>) gives the model layer's sha256 and size, and the blob (redirects to R2, Range works) is a plain GGUF that the existing llama.cpp runs.
+- ai.rs: TIERS Tiny qwen2.5:0.5b / Light llama3.2:3b (8 GB+) / Heavier qwen2.5:7b (24 GB+); any name typed (Settings text box, Act::AiName); refuses models bigger than memory; 4 GB+ go to /data/ai (FAT limit), so textrc's ask mounts the space with `full space` if needed. Settings key ai_model. Buttons Do 249, 252, 253, 254.
+- Next: a CUDA/Vulkan llama build for the desktop's RTX 4060.
+
 ## 0.20.38: .var with the safe, resumable downloads (23 December)
 - whatsie: "mkdirat(app): Permission denied". In memory mode /data is unmounted after loading and `full run` mounts it again, which loses the safe's bind of /safe/home over /data/home, so 0.20.31 bound the wrong (root-owned) .var. full-inner now uses /safe/home/.var when the safe is open, and chown -R 1000 when anything within 4 levels isn't the apps user's (ram::save writes files as root).
 - update::fetch_resume: Range requests, up to 30 tries, keeps the .part across restarts, hash at the end. ai.rs and maps.rs use it (Will's AI download kept failing with "peer disconnected" on mobile data).

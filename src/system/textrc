@@ -26,8 +26,10 @@ files() { ls -p /usb/Documents | sed 's/^/  /'; }
 show() { [ -f "$1" ] && less "$1" || echo "  No file called $1 here. Type files to see what there is."; }
 bigger() { setfont /usr/share/consolefonts/Uni2-Terminus32x16.psf; }
 smaller() { setfont /usr/share/consolefonts/Uni2-Terminus16.psf; }
-# The offline AI: llama.cpp and a Qwen model in /usb/wisp/ai (got from the desktop: Settings, Privacy, Offline AI).
+# The offline AI: llama.cpp in /usb/wisp/ai and a model from Ollama's library, there or (4 GB and over) in Wisp's extra
+# space at /data/ai (got from the desktop: Settings, Privacy, Offline AI).
 ask() { d=/usb/wisp/ai; b=$d/llama-basic; grep -qw avx2 /proc/cpuinfo && [ -f $d/llama-avx2 ] && b=$d/llama-avx2; m=$(ls $d/*.gguf 2>/dev/null | head -1)
+  [ -z "$m" ] && { ls /data/ai/*.gguf >/dev/null 2>&1 || /bin/full space >/dev/null 2>&1; m=$(ls /data/ai/*.gguf 2>/dev/null | head -1); }
   [ -f "$b" ] && [ -n "$m" ] || { echo "  The offline AI isn't on this stick yet. On the desktop: Settings, Privacy, Offline AI."; return 1; }
   [ -x /tmp/llama ] || { cp "$b" /tmp/llama && chmod 755 /tmp/llama; } || return 1; b=/tmp/llama   # the stick may not run programs straight off it
   s="You are a helpful assistant running offline on Wisp, a small computer with no internet. Answer briefly and plainly. If you are not sure, say so."
