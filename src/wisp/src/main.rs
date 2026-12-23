@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod advanced; mod nettest; mod vpn; mod blackbox; mod zips; mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod flathub; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod sound; mod bt; mod hot; mod nap; mod wobble; mod ui; mod web; mod writer;
+mod advanced; mod nettest; mod vpn; mod askai; mod ai; mod blackbox; mod zips; mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod flathub; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod sound; mod bt; mod hot; mod nap; mod wobble; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -72,7 +72,7 @@ fn run() -> i32 {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("art") => { let t = &theme::THEMES[2]; let im = theme::wallpaper(1920, 1080, t); let b: Vec<u8> = im.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect(); let _ = image::save_buffer(format!("{}/bg.png", args[2]), &b, 1920, 1080, image::ColorType::Rgb8); let c = t.acc_soft; let _ = image::save_buffer(format!("{}/sel_c.png", args[2]), &[(c >> 16) as u8, (c >> 8) as u8, c as u8].repeat(64), 8, 8, image::ColorType::Rgb8); return 0 }
-        Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("full") => return full::cli(&args[2..]), Some("clone") => return clone::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
+        Some("claude") => return askai::cli(&args[2..]), Some("splash") => return boot::splash(), Some("update") => return update::cli(&args[2..]), Some("full") => return full::cli(&args[2..]), Some("clone") => return clone::cli(&args[2..]), Some("report") => return match boot::report() { Ok(p) => { println!("Saved {}", p.display()); 0 } Err(e) => { eprintln!("{e}"); 1 } },
         Some("apps") => return apps::cli(&args[2..]), Some("bench") => return perf::cli(&args[2..]), Some("stress") => return perf::stress_cli(&args[2..]), Some("info") => { print!("{}", perf::info()); return 0 } Some("ctl") => return ctl::send(&args[2..].join(" ")),
         Some("themes") => { for t in &theme::THEMES { println!("{} {}", if t.name == theme::THEMES[theme::index()].name { "*" } else { " " }, t.name) } return 0 } _ => {} }
     if args.get(1).map_or(false, |a| a == "--headless") { SCALE.store(settings::num("scale").unwrap_or(100) as u32, Relaxed); return headless(&args[2], &args[3]) }

@@ -21,7 +21,7 @@ jobs:
             for v in avx2 basic; do
               x="-DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF"; [ $v = avx2 ] && x="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
               cmake -S . -B b$v -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
-                -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF $x -DCMAKE_EXE_LINKER_FLAGS="-static" >/dev/null
+                -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=ON $x -DCMAKE_EXE_LINKER_FLAGS="-static" >/dev/null
               cmake --build b$v --target llama-cli -j"$(nproc)" >/dev/null
               strip b$v/bin/llama-cli; cp b$v/bin/llama-cli /out/llama-$v
             done

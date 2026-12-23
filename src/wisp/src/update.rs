@@ -26,7 +26,7 @@ pub fn check() -> Result<News, String> {
     for l in t.lines().filter_map(|l| l.strip_prefix("file ")) { let f: Vec<&str> = l.split_whitespace().collect(); if let [n, z, h] = f[..] { if !PARTS.contains(&n) || h.len() != 64 { return Err("The update list is damaged.".into()) } files.push((n.into(), z.parse().map_err(|_| "The update list is damaged.")?, h.to_lowercase())) } }
     if files.is_empty() || get("version ").is_empty() { return Err("The update list is damaged.".into()) } Ok(News { version: get("version "), notes: get("notes "), files })
 }
-fn hash(p: &std::path::Path) -> Option<String> { let mut f = std::fs::File::open(p).ok()?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut b = vec![0; 1 << 18]; loop { let n = f.read(&mut b).ok()?; if n == 0 { break } c.update(&b[..n]) } Some(c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()) }
+pub fn hash(p: &std::path::Path) -> Option<String> { let mut f = std::fs::File::open(p).ok()?; let mut c = ring::digest::Context::new(&ring::digest::SHA256); let mut b = vec![0; 1 << 18]; loop { let n = f.read(&mut b).ok()?; if n == 0 { break } c.update(&b[..n]) } Some(c.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()) }
 /// Download one file and check it. `on` hears how much has arrived. The caller deletes `p` if this fails.
 pub fn fetch(url: &str, p: &std::path::Path, size: u64, want: &str, on: &dyn Fn(u64)) -> Result<(), String> {
     let e = |e: std::io::Error| format!("Couldn't save the update: {e}"); let name = url.rsplit('/').next().unwrap_or(url);
