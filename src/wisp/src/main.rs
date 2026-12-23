@@ -2,7 +2,7 @@
 //! PC's firmware sets up, so it needs no graphics driver and works on practically any machine.
 /// Much quicker than the C library's own for web pages, which make and drop millions of small things.
 #[global_allocator] static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
-mod advanced; mod nettest; mod vpn; mod askai; mod ai; mod bugout; mod blackbox; mod zips; mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod flathub; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod sound; mod bt; mod hot; mod nap; mod wobble; mod ui; mod web; mod writer;
+mod advanced; mod nettest; mod vpn; mod askai; mod ai; mod bugout; mod maps; mod blackbox; mod zips; mod apps; mod boot; mod browser; mod clock; mod ctl; mod perf; mod term; mod theme; mod update; mod desktop; mod docx; mod files; mod full; mod flathub; mod gfx; mod power; mod clone; mod ram; mod system; mod input; mod settings; mod share; mod packs; mod host; mod drm; mod safe; mod rescue; mod night; mod net; mod code; mod pyapp; mod xview; mod games; mod sound; mod bt; mod hot; mod nap; mod wobble; mod ui; mod web; mod writer;
 use desktop::*; use gfx::*; use ui::*;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};

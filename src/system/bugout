@@ -18,5 +18,6 @@ cat <<'H'
   bugout grid ST 180 766     grid reference to GPS position, or the other way: bugout grid 51.48 -3.18
   bugout sun          sunrise and sunset today (bugout sun 51.9 -3.4 for elsewhere)
   ask QUESTION        the offline AI (if it's on this stick)
-  Offline maps of South Wales with heights and rivers arrive in a coming update.
+  The map of South Wales (heights, rivers, paths, names) is on the desktop: Apps, Map of South Wales.
+  bugout grid also gives the height there, once the map is on this stick.
 H

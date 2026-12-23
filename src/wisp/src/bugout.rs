@@ -60,8 +60,8 @@ fn hm(h: f64) -> String { let m = (h * 60.0).round() as i64; format!("{:02}:{:02
 
 pub fn cli(what: &str, a: &[String]) -> i32 { let j = a.join(" ");
     if what == "grid" { let nums: Vec<f64> = j.replace(',', " ").split_whitespace().filter_map(|w| w.parse().ok()).collect();
-        if nums.len() == 2 && nums[0].abs() <= 90.0 && nums[1].abs() <= 180.0 && !j.chars().any(|c| c.is_ascii_alphabetic()) { let (e, n) = to_grid(nums[0], nums[1]); match grid_ref(e, n) { Some(r) => println!("  {r}   (easting {:.0}, northing {:.0})", e, n), None => println!("  That's outside Great Britain's grid.") } return 0 }
-        if let Some((e, n)) = parse_ref(&j) { let (lat, lon) = from_grid(e, n); println!("  {:.5}, {:.5}   ({}{:.4}°, {}{:.4}°)", lat, lon, if lat >= 0.0 { "N " } else { "S " }, lat.abs(), if lon >= 0.0 { "E " } else { "W " }, lon.abs()); return 0 }
+        if nums.len() == 2 && nums[0].abs() <= 90.0 && nums[1].abs() <= 180.0 && !j.chars().any(|c| c.is_ascii_alphabetic()) { let (e, n) = to_grid(nums[0], nums[1]); match grid_ref(e, n) { Some(r) => println!("  {r}   (easting {:.0}, northing {:.0}){}", e, n, crate::maps::height_at(e, n).map(|h| format!("   height {h} m")).unwrap_or_default()), None => println!("  That's outside Great Britain's grid.") } return 0 }
+        if let Some((e, n)) = parse_ref(&j) { let (lat, lon) = from_grid(e, n); println!("  {:.5}, {:.5}   ({}{:.4}°, {}{:.4}°){}", lat, lon, if lat >= 0.0 { "N " } else { "S " }, lat.abs(), if lon >= 0.0 { "E " } else { "W " }, lon.abs(), crate::maps::height_at(e, n).map(|h| format!("   height {h} m")).unwrap_or_default()); return 0 }
         println!("  Give a grid reference (bugout grid ST 180 766) or latitude and longitude (bugout grid 51.482 -3.181)."); return 1 }
     // sun [lat lon]: Cardiff unless given; times in UK time (BST from the last Sunday in March to the last in October).
     let nums: Vec<f64> = j.replace(',', " ").split_whitespace().filter_map(|w| w.parse().ok()).collect(); let (lat, lon) = if nums.len() == 2 { (nums[0], nums[1]) } else { (51.48, -3.18) };

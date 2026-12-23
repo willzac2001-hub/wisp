@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.37: offline map of South Wales (23 December)
+- src/maps/build-maps.py + .github/workflows/maps.yml (Publish maps, release "maps"): OS Data Hub downloads API (no key): VectorMapDistrict GeoTIFF Full Colour 10 km tiles (4000 px, 2.5 m/px) for E 220-360 km, N 160-240 km, Terrain 50 ASCII (nested zips) as heights + NW hill shading (x0.82-1.06), OS Open Names (populatedPlace/landform/hydrography/landcover). maps.bin = WISPMAP1 header, levels of 250 px JPEG tiles (2.5, 5, 10 ... m/px) with offset tables, then HGT1 int16 50 m grid, last u64 = HGT1 offset. Published: maps.bin 259 MB, names.tsv 7,922 names.
+- maps.rs: Map window (Apps card, ctl "maps", Cmd::Maps): picks the level just finer than the view and scales tiles (LRU 160), drag/wheel/+/-/arrows, search by name, grid ref or GPS, info bar with grid ref, lat/lon, height, OS attribution; Settings, Privacy download/remove (Do 247/248); maps::height_at for `wisp grid`. Checked headless with a one-square build.
+
 ## 0.20.36: offline AI, Claude, bug-out guides (23 December)
 - .github/workflows/ai.yml (Publish offline AI): llama.cpp master built static on alpine:3.21 (LLAMA_BUILD_TOOLS on; llama-cli needs the server code), llama-avx2 and llama-basic (~21 MB), ai.txt (sha256 + sizes), into release "ai". Tested here: -sys/-p/-st/--simple-io works, 0.5B answers in ~3 s on 2 cores; the banner is cut with awk (print between "> " and "[ Prompt:").
 - ai.rs: Settings, Privacy, Offline AI downloads both programs (base_for("ai")) and a Qwen 2.5 GGUF (0.5B 491400032 74a4da8c…, 1.5B 1117320736 6a1a2eb6…) into /usb/wisp/ai, hash-checked; textrc ask copies the program to /tmp (FAT may not run it) and uses avx2 if the CPU has it.
