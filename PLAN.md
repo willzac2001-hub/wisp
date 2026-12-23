@@ -112,6 +112,10 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.41: Steam's self-restart (23 December)
+- Acer report: Steam downloaded its 500 MB client update, closed the updater window and restarted; wisp-done saw no windows for 10 s and ran `swaymsg exit`, then `full run` pkill -9'd Steam. wisp-done now waits up to 120 s while any bwrap (Flathub app) runs. REV=18.
+- setup.sh: "/dev/fd/63: No such file or directory": init now makes /dev/fd, stdin, stdout, stderr links (bash process substitution).
+
 ## 0.20.40: the real .var fix; reinstall (23 December)
 - 0.20.38 didn't fix "mkdirat(app): Permission denied". The cause was in `full fp run`: inside sway's namespace it did `mount --bind /home/wisp $X/home/wisp`, which is not recursive, so the .var bind from full-inner (and Documents) was dropped and the app saw the empty root-owned /ram/home/.var underneath. Now --rbind in both fp paths, and full-inner chowns that underlying folder too.
 - update::reinstall (Settings, Updates, Do 34): same-version install of parts whose hash differs; doesn't touch old/, so going back still works. install() is now put(n, say, keep=true).

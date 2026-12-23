@@ -1,5 +1,8 @@
 Wisp: what changed in each version, newest first.
 
+0.20.41, 23 December 2026
+Steam no longer gets closed when it restarts itself after an update: the app screen now waits up to 2 minutes for a Flathub app that's still running to show its window again. Also adds a small system link (/dev/fd) that Steam's setup script needs. The full browser pack updates with this one.
+
 0.20.40, 23 December 2026
 Flathub apps such as whatsie and Steam open again when Wisp runs from memory (they said Permission denied): the app launcher now brings their own data folder along. New in Settings, Updates: Reinstall this version, which puts back any of this version's files that are damaged or missing, and keeps the version you can go back to.
 

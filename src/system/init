@@ -2,7 +2,7 @@
 # Wisp start-up. This is the first program Linux runs; everything lives in memory except
 # your documents, settings and the driver pack, which stay on the USB stick (mounted at /usb).
 export PATH=/bin:/sbin HOME=/ LD_LIBRARY_PATH=/lib
-mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev; ln -sf /proc/self/fd /dev/fd; ln -sf fd/0 /dev/stdin; ln -sf fd/1 /dev/stdout; ln -sf fd/2 /dev/stderr
 mkdir -p /dev/pts /dev/input; mount -t devpts devpts /dev/pts
 mkdir -p /run/wpa /tmp /usb /media /drv; mount -t tmpfs -o size=64m tmp /tmp
 echo 0 > /proc/sys/kernel/printk

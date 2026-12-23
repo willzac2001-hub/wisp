@@ -3,8 +3,10 @@
 me=$(id -u); R=/run/user/1000; i=0; show() { echo $1 > $R/on; swaymsg -q workspace number $1; exit; }
 while :; do
   j=$(swaymsg -t get_tree) || exit; t=$(echo "$j" | grep -o '"app_id": "[^"]*'); a=$(echo "$t" | grep -c '"chromium'); b=$(echo "$t" | grep '"app_id": "' | grep -vc '"chromium'); pgrep -u $me -f '^/run/app/' >/dev/null && b=1
+  # A Flathub app that's still running but has no window yet (Steam closes its updater and restarts, which takes a while): wait for it.
+  pgrep -u $me -x bwrap >/dev/null && fl=1 || fl=
   if [ "$(cat $R/on 2>/dev/null)" = 2 ]; then [ $b -gt 0 ] && exit; [ $a -gt 0 ] && show 1; else [ $a -gt 0 ] && exit; [ $b -gt 0 ] && show 2; fi
-  pgrep -u $me -f '^/usr/lib/chromium/chromium ' >/dev/null || break   # nothing left at all
-  i=$((i + 1)); if [ -e $R/starting ]; then [ $i -gt 240 ] && break; else [ $i -gt 20 ] && break; fi; sleep .5   # still opening, or still saving
+  [ -z "$fl" ] && ! pgrep -u $me -f '^/usr/lib/chromium/chromium ' >/dev/null && break   # nothing left at all
+  i=$((i + 1)); if [ -e $R/starting ]; then [ $i -gt 240 ] && break; elif [ -n "$fl" ]; then [ $i -gt 240 ] && break; else [ $i -gt 20 ] && break; fi; sleep .5   # still opening, or still saving
 done
 pkill -TERM -o -u $me -f '^/usr/lib/chromium/chromium '; swaymsg exit
