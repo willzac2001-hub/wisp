@@ -1,0 +1,29 @@
+# Builds the offline map of South Wales for Wisp (bug-out mode) from Ordnance Survey open data, Open Government Licence:
+# OS VectorMap District, OS Terrain 50 (heights and hill shading) and OS Open Names. Publishes it to the fixed release
+# "maps", which never counts as the latest Wisp. Run it now and then: OS updates the data a few times a year.
+name: Publish maps
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  maps:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          pip install --quiet numpy pillow
+          python3 src/maps/build-maps.py /tmp/work out
+          ( cd out && sha256sum maps.bin names.tsv > maps.txt && stat -c "%s %n" maps.bin names.tsv >> maps.txt ); cat out/maps.txt
+          cat > out/maps-licence.txt <<'L'
+          Contains OS data © Crown copyright and database right 2026. Licensed under the Open Government Licence v3.0:
+          https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+          Built from OS VectorMap District, OS Terrain 50 and OS Open Names.
+          L
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view maps >/dev/null 2>&1 || gh release create maps --target "$GITHUB_SHA" --prerelease --latest=false --title "Offline maps for Wisp" --notes "South Wales: Ordnance Survey open data (OGL). Get it from Wisp: Settings, Privacy, Offline maps. Nothing here needs downloading by hand."
+          gh release upload maps --clobber out/maps.bin out/names.tsv out/maps.txt out/maps-licence.txt
