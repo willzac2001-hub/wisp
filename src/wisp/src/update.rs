@@ -69,13 +69,13 @@ pub fn cli(a: &[String]) -> i32 {
     match r { Ok(t) => { println!("{t}"); 0 } Err(t) => { eprintln!("\n{t}"); 1 } }
 }
 /// Quiet look once a day, if the person wants it.
-pub fn daily(s: &Shared) { if settings::num("update_auto").unwrap_or(1) == 1 && base().is_ok() && crate::clock::now() / 86400 != settings::num("update_day").unwrap_or(0) { settings::put("update_day", &(crate::clock::now() / 86400).to_string()); start(s, false); crate::full::look() } }
+pub fn daily(s: &Shared) { if settings::num("offgrid") == Some(1) { return } if settings::num("update_auto").unwrap_or(1) == 1 && base().is_ok() && crate::clock::now() / 86400 != settings::num("update_day").unwrap_or(0) { settings::put("update_day", &(crate::clock::now() / 86400).to_string()); start(s, false); crate::full::look() } }
 /// "Tell me as soon as a new version is out": every 10 minutes, a quick look at the published version number only
 /// (a few hundred bytes), and a note once per new version. Nothing is downloaded or installed.
 pub static NEWS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 pub fn often() {
     use std::sync::atomic::{AtomicI64, Ordering::Relaxed}; static LAST: AtomicI64 = AtomicI64::new(0);
-    if settings::num("update_often").unwrap_or(0) != 1 || base().is_err() { return } let now = crate::clock::now(); if now.saturating_sub(LAST.load(Relaxed)) < 600 { return } LAST.store(now, Relaxed);
+    if settings::num("offgrid") == Some(1) || settings::num("update_often").unwrap_or(0) != 1 || base().is_err() { return } let now = crate::clock::now(); if now.saturating_sub(LAST.load(Relaxed)) < 600 { return } LAST.store(now, Relaxed);
     std::thread::spawn(|| { if let Ok(n) = check() { if newer(&n.version, env!("CARGO_PKG_VERSION")) && settings::get("update_told").as_deref() != Some(n.version.as_str()) { settings::put("update_told", &n.version); *NEWS.lock().unwrap() = Some(format!("Wisp {} is ready. Settings, Updates installs it.", n.version)); crate::ui::wake() } } });
 }
 pub fn timeout() -> Duration { Duration::from_secs(1800) }

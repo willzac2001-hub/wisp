@@ -11,5 +11,5 @@ case "$1" in
     # With the VPN on, DNS stays with the VPN (no leak); the router's servers are kept for when it's turned off.
     r=/etc/resolv.conf; [ -f /run/vpn.dns ] && r=/run/vpn.resolv; : > $r; for s in $dns; do echo "nameserver $s" >> $r; done
     # Set the clock from the internet; a wrong clock stops secure websites working.
-    ( for t in 1 2 3; do timeout 15 ntpd -n -q -p pool.ntp.org -p time.cloudflare.com && break; sleep 5; done ) >/dev/null 2>&1 & ;;
+    [ -e /run/no-clock-sync ] || ( for t in 1 2 3; do timeout 15 ntpd -n -q -p pool.ntp.org -p time.cloudflare.com && break; sleep 5; done ) >/dev/null 2>&1 & ;;
 esac

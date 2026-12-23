@@ -19,6 +19,8 @@ fn run(a: &[&str]) -> String { std::process::Command::new("/bin/vpn").args(a).ou
 /// Turns it on or off now, and remembers the choice (on means on at every start and after every reconnect).
 pub fn set(on: bool) { crate::settings::put("vpn_on", if on { "1" } else { "0" }); std::thread::spawn(move || { let r = if on { run(&["up", &file().to_string_lossy()]) } else { run(&["down"]) }; *LAST.lock().unwrap() = r.strip_prefix("no ").map(|s| s.to_string()).unwrap_or_default(); refresh(); crate::ui::wake() }); }
 
+/// Keeps /run/no-clock-sync in step with the privacy settings (read by the dhcp script when it connects).
+pub fn privacy() { let off = crate::settings::num("offgrid") == Some(1) || crate::settings::num("clock_sync") == Some(0); let f = Path::new("/run/no-clock-sync"); if off != f.exists() { if off { let _ = std::fs::write(f, ""); } else { let _ = std::fs::remove_file(f); } } }
 /// Called every few seconds by the desktop: brings the tunnel back if it should be on (after Wi-Fi reconnects, or at start).
 pub fn keep() { if wanted() && has_file() && !running() && LAST.lock().unwrap().is_empty() { std::thread::spawn(|| { let r = run(&["up", &file().to_string_lossy()]); if let Some(e) = r.strip_prefix("no ") { *LAST.lock().unwrap() = e.to_string() } refresh() }); } else if running() { std::thread::spawn(refresh); } }
 

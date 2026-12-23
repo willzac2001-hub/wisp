@@ -112,6 +112,9 @@ Agreed with Will on 16 December 2026. Tick things off here as they ship.
 - [ ] Not tested with real Bluetooth: the virtual controller (btvirt) wouldn't start in QEMU. Daemons start; pairing, headphones and phone internet untried
 - Left out Intel Bluetooth firmware for 2023+ chips (ibt-0093/0180/0190/0291) to keep drivers.sfs smaller
 
+## 0.20.34: Privacy page (23 December)
+- Settings page 15 "Privacy" (ORDER: after Wi-Fi). Opts offgrid (update::daily/often return), clock_sync (vpn::privacy() keeps /run/no-clock-sync; dhcp skips ntpd), full_quiet def 1 (full::search_policy now builds one policy JSON: quiet keys false + NetworkPredictionOptions 2, plus the search engine). Page lists Wisp's own automatic connections (all github.com or the NTP servers) and opens the Network window's live view. Online check is local (/proc/net/route).
+
 ## 0.20.33: built-in VPN (23 December)
 - Will chose Proton VPN Free. /bin/vpn (busybox sh): up FILE strips Address/DNS/MTU, wg setconf wg0, fwmark 51820; table 200 = default dev wg0 metric 1 + blackhole metric 100 (kill switch); rules pref 100 fwmark->main, 105 main suppress_prefixlength 0, 110 table 200 (busybox ip: no "not", tables <256; tested in a netns). DNS from the file (/run/vpn.dns; dhcp writes router DNS to /run/vpn.resolv instead while on), IPv6 disabled while on. down undoes all; status gives handshake age, endpoint, MB.
 - wireguard-tools-wg from Alpine (fetch.sh apkdeps, copied to /drv/bt/bin), kernel/drivers/net/wireguard in pick_drivers extra. vpn.rs: file in ~/system/vpn.conf (0600), import() newest WireGuard .conf from Downloads/Documents/sticks, set(on) remembers vpn_on, keep() every 10 s re-ups when wanted. Settings page 1 "VPN" section with Proton steps. Untested on hardware: no wireguard module in the build box.

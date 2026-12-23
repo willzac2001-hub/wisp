@@ -1,5 +1,8 @@
 Wisp: what changed in each version, newest first.
 
+0.20.34, 23 December 2026
+New Privacy page in Settings: it lists everything Wisp connects to by itself and where it goes, with switches for each. Off-grid mode stops all of Wisp's own connections (update checks, clock setting). Keep the full browser quiet (on by default) stops Chromium's usage reports, typing suggestions, page predictions, and spelling and translation lookups. A button opens the live view of every connection.
+
 0.20.33, 23 December 2026
 Built-in VPN, always on once set up: Settings, Wi-Fi and network, VPN. Use a free Proton VPN file (or any WireGuard file). While it's on, everything goes through it or nowhere: if it drops, Wisp blocks traffic instead of leaking, keeps DNS with the VPN, and turns IPv6 off so nothing slips past. This update fetches the driver pack once, since the VPN part lives there.
 
